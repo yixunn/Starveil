@@ -14,6 +14,8 @@ workflows:
     integrations:
       app_store_connect: starveil_asc
     environment:
+      groups:
+        - starveil_ios
       xcode: latest
       ios_signing:
         distribution_type: app_store
