@@ -30,14 +30,14 @@ android {
         .replace("\"", "\\\"")
 
     defaultConfig {
-        applicationId = "com.starveil.app"
+        applicationId = "app.avafun.com"
         minSdk = 24
         targetSdk = 36
         // 0.1.7(9)：接入 HMAC-SHA256 接口签名后的第一个版本（iOS 侧由 mac 同步）
         versionCode = 9
-        versionName = "0.1.7"
+        versionName = "1.1.7"
         // resValue 而不是 strings.xml：源码里不出现真实域名，见 docs/security.md 第 2 节
-        resValue("string", "starveil_api_host", apiHost ?: "https://api.example.com")
+        resValue("string", "starveil_api_host", apiHost ?: "https://api.avafun.top")
         // BuildConfig 注入签名密钥：规避 Android strings 资源对 @ / ? / % 字符的转义坑
         buildConfigField("String", "API_SIGNATURE_SECRET", "\"$escapedApiSignatureKey\"")
     }
