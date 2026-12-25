@@ -31,7 +31,7 @@ object ApkInstaller {
     /** 入队下载；返回 downloadId，-1 表示地址非法或入队失败。 */
     fun enqueue(context: Context, version: AppVersion): Long {
         // 明文地址直接拒绝：更新包是最典型的中间人目标，这里不开洞
-        if (!version.url.startsWith("https://")) return -1L
+        if (!version.url.startsWith("https://") || !version.hasValidSha256()) return -1L
         deleteStaleApk(context)
         val request = DownloadManager.Request(Uri.parse(version.url))
             .setTitle("Starveil ${version.name}".trim())
@@ -52,10 +52,15 @@ object ApkInstaller {
      */
     fun install(context: Context, downloadId: Long, version: AppVersion): Boolean {
         val appContext = context.applicationContext
-        // 后端给了校验值才校验；校验不过宁可不更新，也不装来源不明的包
+        // fail-closed：没有合法摘要或校验不过都不更新，并清掉可疑下载。
+        val expected = version.sha256.trim()
         val canProceed = downloadId > 0L &&
-            (version.sha256.isBlank() || sha256Matches(appContext, downloadId, version.sha256))
-        if (!canProceed) return false
+            version.hasValidSha256() &&
+            sha256Matches(appContext, downloadId, expected)
+        if (!canProceed) {
+            if (downloadId > 0L) cleanupDownload(appContext, downloadId)
+            return false
+        }
         UpdateInstallStore.markInstallTriggered(appContext, version, downloadId)
         val committed = installWithPackageInstaller(appContext, downloadId) ||
             launchLegacyInstaller(appContext, downloadId)
@@ -138,9 +143,9 @@ object ApkInstaller {
     private fun buildSessionParams(context: Context): PackageInstaller.SessionParams =
         PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
+            // 始终请求系统确认；不能为了少点一次而让应用层完整性失守。
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // 系统允许免二次确认时顺便放行；不满足条件时系统照常回 STATUS_PENDING_USER_ACTION
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
         }
 

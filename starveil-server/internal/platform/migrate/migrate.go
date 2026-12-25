@@ -8,6 +8,7 @@
 //   - 执行前先把版本登记成 running，成功后才改成 done。裸 ALTER 中途失败时库里已经
 //     改了一半，若仍按"未应用"重跑会撞 duplicate column、若直接写 done 又会被当成
 //     已应用永久跳过 —— 所以卡在 running 状态，下次启动拒绝开机并打印人工修复指引。
+//   - Apply 在同一专用连接上持有 MySQL GET_LOCK('starveil:migrate')，并发发布只能有一个执行迁移。
 package migrate
 
 import (
@@ -20,6 +21,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"time"
 )
 
 // table 记录已应用的版本、校验和与执行状态。
@@ -31,18 +33,40 @@ const table = `CREATE TABLE IF NOT EXISTS schema_migrations (
   PRIMARY KEY (version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 
+const (
+	migrationLockName        = "starveil:migrate"
+	migrationLockWaitSeconds = 10
+)
+
+// sqlConn 由 *sql.DB 与 *sql.Conn 共同实现；Apply 必须传入同一 *sql.Conn，
+// 保证 GET_LOCK、迁移与 RELEASE_LOCK 不会漂移到连接池里的不同连接。
+type sqlConn interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Apply 执行 fs 中全部未应用的 .sql，返回本次应用的文件数。
 func Apply(ctx context.Context, db *sql.DB, files fs.FS) (int, error) {
-	if err := ensureTable(ctx, db); err != nil {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("migrate: 获取数据库连接失败: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := acquireMigrationLock(ctx, conn); err != nil {
 		return 0, err
 	}
-	if version, err := runningVersion(ctx, db); err != nil {
+	defer releaseMigrationLock(conn)
+	if err := ensureTable(ctx, conn); err != nil {
+		return 0, err
+	}
+	if version, err := runningVersion(ctx, conn); err != nil {
 		return 0, err
 	} else if version != "" {
 		return 0, fmt.Errorf("migrate: 迁移 %s 处于 running（上次执行中途失败，库可能只改了一半）；"+
 			"请人工核对后执行 UPDATE schema_migrations SET status='done' WHERE version='%s'，再重启", version, version)
 	}
-	applied, err := appliedChecksums(ctx, db)
+	applied, err := appliedChecksums(ctx, conn)
 	if err != nil {
 		return 0, err
 	}
@@ -53,7 +77,7 @@ func Apply(ctx context.Context, db *sql.DB, files fs.FS) (int, error) {
 
 	count := 0
 	for _, version := range versions {
-		didApply, err := applyOne(ctx, db, files, version, applied[version])
+		didApply, err := applyOne(ctx, conn, files, version, applied[version])
 		if err != nil {
 			return count, err
 		}
@@ -64,8 +88,27 @@ func Apply(ctx context.Context, db *sql.DB, files fs.FS) (int, error) {
 	return count, nil
 }
 
+func acquireMigrationLock(ctx context.Context, conn *sql.Conn) error {
+	var acquired sql.NullInt64
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, ?)", migrationLockName, migrationLockWaitSeconds).Scan(&acquired); err != nil {
+		return fmt.Errorf("migrate: 获取迁移锁失败: %w", err)
+	}
+	if !acquired.Valid || acquired.Int64 != 1 {
+		return errors.New("migrate: 另一个迁移进程占用迁移锁，等待超时；请确认其完成后再重试")
+	}
+	return nil
+}
+
+// releaseMigrationLock 尽量显式释放；即使上下文已取消，conn.Close 也会归还连接并释放 GET_LOCK。
+func releaseMigrationLock(conn *sql.Conn) {
+	releaseCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var released sql.NullInt64
+	_ = conn.QueryRowContext(releaseCtx, "SELECT RELEASE_LOCK(?)", migrationLockName).Scan(&released)
+}
+
 // ensureTable 建迁移表，并给旧库补 status 列（历史表没有这一列）。
-func ensureTable(ctx context.Context, db *sql.DB) error {
+func ensureTable(ctx context.Context, db sqlConn) error {
 	if _, err := db.ExecContext(ctx, table); err != nil {
 		return fmt.Errorf("migrate: 建迁移表失败: %w", err)
 	}
@@ -85,7 +128,7 @@ func ensureTable(ctx context.Context, db *sql.DB) error {
 }
 
 // applyOne 处理单个版本：已应用则校验和比对，未应用则登记 running → 执行 → 改 done。
-func applyOne(ctx context.Context, db *sql.DB, files fs.FS, version, prevChecksum string) (bool, error) {
+func applyOne(ctx context.Context, db sqlConn, files fs.FS, version, prevChecksum string) (bool, error) {
 	body, err := fs.ReadFile(files, version)
 	if err != nil {
 		return false, fmt.Errorf("migrate: 读 %s 失败: %w", version, err)
@@ -147,7 +190,7 @@ func checksum(body []byte) string {
 }
 
 // runningVersion 返回卡在 running 状态的版本（没有则空串）。
-func runningVersion(ctx context.Context, db *sql.DB) (string, error) {
+func runningVersion(ctx context.Context, db sqlConn) (string, error) {
 	var version string
 	err := db.QueryRowContext(ctx,
 		"SELECT version FROM schema_migrations WHERE status = 'running' ORDER BY version LIMIT 1").Scan(&version)
@@ -160,7 +203,7 @@ func runningVersion(ctx context.Context, db *sql.DB) (string, error) {
 	return version, nil
 }
 
-func appliedChecksums(ctx context.Context, db *sql.DB) (map[string]string, error) {
+func appliedChecksums(ctx context.Context, db sqlConn) (map[string]string, error) {
 	rows, err := db.QueryContext(ctx, "SELECT version, checksum FROM schema_migrations WHERE status = 'done'")
 	if err != nil {
 		return nil, fmt.Errorf("migrate: 读迁移状态失败: %w", err)

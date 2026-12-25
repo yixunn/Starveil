@@ -1,0 +1,44 @@
+# Codemagic iOS 打包配置（Starveil）
+# 使用前提：
+#   1. 把本仓库推到 GitHub / GitLab / Bitbucket，在 Codemagic 里添加该应用；
+#   2. Codemagic → Environment variables 添加 STARVEIL_API_HOST、STARVEIL_API_SIGNATURE_SECRET（勾选 Secret）；
+#   3. Codemagic → Team integrations → Developer Portal 添加 App Store Connect API key（参考名要叫 starveil_asc）；
+#   4. 应用 → codemagic.yaml settings 里确认 iOS 签名方式为自动（App Store Connect 集成）。
+# 说明：只出正式 IPA（app_store 分发，可直接传 TestFlight）。若只想装到已登记 UDID 的设备，把 distribution_type 改成 ad_hoc。
+
+workflows:
+  starveil-ios-release:
+    name: Starveil iOS IPA
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: starveil_asc
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.starveil.ios
+      vars:
+        XCODE_PROJECT: "starveil-ios/Starveil.xcodeproj"
+        XCODE_SCHEME: "Starveil"
+    scripts:
+      - name: Check API config
+        script: |
+          if [ -z "$STARVEIL_API_HOST" ] || [ -z "$STARVEIL_API_SIGNATURE_SECRET" ]; then
+            echo "缺少 STARVEIL_API_HOST 或 STARVEIL_API_SIGNATURE_SECRET（在 Codemagic 环境变量里配置）" >&2
+            exit 1
+          fi
+          echo "API host 已配置：$(echo "$STARVEIL_API_HOST" | sed -E 's#(https?://)[^/]*#\1***#')"
+      - name: Set up code signing
+        script: |
+          xcode-project use-profiles
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --config Release \
+            --archive-xcargs "STARVEIL_API_HOST=$STARVEIL_API_HOST STARVEIL_API_SIGNATURE_SECRET=$STARVEIL_API_SIGNATURE_SECRET"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log

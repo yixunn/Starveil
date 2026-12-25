@@ -72,7 +72,7 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 
 1. **客户端与服务端同仓但不同进程，契约是唯一纽带。** 改字段名、改响应结构必须两端同时改，否则运行时静默降级（`@JsonNames` 只覆盖少数字段）。接口清单见 [`docs/api-endpoints.md`](docs/api-endpoints.md) 与 [`docs/api-usage.md`](docs/api-usage.md)。
 
-2. **`apikey` / `keytime` 服务端强制校验（HMAC-SHA256 + ±5 分钟防重放）。** 服务端 `SignatureGate` 对客户端 `/api/v1.*` 无条件校验 `HMAC-SHA256(API_SIGNATURE_SECRET, "<keytime>\n<UPPER_METHOD>\n<PATH>")`（未签名、旧版 MD5、超时或跨接口重放一律 403 fail-closed）；同源 Web 浏览器请求由服务端严格校验 `Origin` / `Referer` / `Sec-Fetch-Site` 放行（不在前端打包密钥）；支付回调、广告 SSV 与公开 iOS 清单走显式白名单。Android 构建期通过 `STARVEIL_API_SIGNATURE_SECRET`（或 `local.properties` 的 `starveil.apiSignatureSecret`）注入；iOS 需在 macOS 同步改造 `ApiSignature` 为同算法并过 `./starveil-ios/scripts/gate.sh`。注意接口签名是防直接裸调/防重放层，用户身份鉴权与越权控制仍由服务端会话 Cookie 与路由白名单兜底。
+2. **`apikey` / `keytime` 服务端校验（HMAC-SHA256 + ±5 分钟窗口）。** 服务端 `SignatureGate` 对客户端 `/api/v1.*` 校验 `HMAC-SHA256(API_SIGNATURE_SECRET, "<keytime>\n<UPPER_METHOD>\n<PATH>")`；未签名、旧版 MD5 或超时默认 403；同源 Web 请求、支付回调、广告 SSV 与公开 iOS 清单在放行名单内。Android 构建期通过 `STARVEIL_API_SIGNATURE_SECRET`（或 `local.properties` 的 `starveil.apiSignatureSecret`）注入；iOS 已用 CryptoKit 实现同算法，Release 须注入同一个 `STARVEIL_API_SIGNATURE_SECRET`，Debug 空密钥会被服务端拒绝。**边界说明**：同源 Web 放行只信可伪造的请求头，规范串也未覆盖 query/body 且无 nonce，因此它是提高裸调成本/防重放的辅助层，不是不可绕过的身份边界；用户身份、越权与资金安全仍由服务端会话、权限与业务校验负责，不能把签名当作唯一门。
 
 3. **定时任务用 MySQL `GET_LOCK` 选主，上传存储已抽象统一接口。** 多个 API 实例同时存在时只有 leader 执行订单治理、对账与 `cron_task`；上传（后台素材、头像、提现收款码）通过 `internal/platform/storage.Store` 解耦，默认 `STORAGE_DRIVER=local`（落本机 `UPLOAD_DIR`，默认 `data/uploads`，零破坏兼容单机部署），多机扩容切换 `STORAGE_DRIVER=s3` 并配置 `S3_*` 即可对接 S3/OSS/COS/R2/MinIO。
 
@@ -80,7 +80,7 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 
 5. **采集队列依赖 Redis，但 `/readyz` 只检查 MySQL。** Redis 挂了只影响采集页，不该摘掉整站流量。
 
-6. **客户端启动配置缓存与刷新边界**：Android 端 `DefaultStartupRepository` 具备 5 分钟进程内 TTL，前后台切回时会静默回源刷新并广播最新配置（刷新失败保留已有好数据）；iOS 端 `LiveStartupRepository` 走本地磁盘 SWR 快照，当前仅在冷启动时拉取，前后台切回暂不自动重拉。
+6. **客户端启动配置缓存与刷新边界**：Android 端 `DefaultStartupRepository` 具备 5 分钟进程内 TTL，前后台切回时会静默回源刷新并广播最新配置（刷新失败保留已有好数据）；iOS 端 `LiveStartupRepository` 走本地磁盘 SWR 快照，并在回到前台时静默刷新（刷新失败保留已有快照）。
 
 7. **C 端与后台是同一个前端 package。** 两个入口共享依赖与构建链：C 端在 `frontend/src/`，后台在 `frontend/admin/src/`，`npm run build` 一次产出 `dist/` 与 `dist/admin/`。不要再引入第二套前端工程。
 
@@ -94,7 +94,7 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 
 ```bash
 git clone <repo>
-cd starveil-android
+cd Starveil
 ./gradlew :app:assembleDebug
 ```
 
@@ -157,7 +157,7 @@ npm run gate       # typecheck + lint + 令牌/行数/边界/语料 + 单测
 这些是真实的未完成项，不要以为克隆下来就能上线：
 
 - **站点地址与接口签名密钥在编译期注入**：Android 靠 `STARVEIL_API_HOST` / `starveil.apiHost` 与 `STARVEIL_API_SIGNATURE_SECRET` / `starveil.apiSignatureSecret`（Release 构建缺失密钥直接失败；`check` 与 debug 允许占位）；iOS 靠 `starveil-ios/App/Config/Local.xcconfig` 或构建环境变量 `STARVEIL_API_HOST`（未配时启动 fail-fast）——**第一次构建前先填自己的 `https://` 域名与服务端一致的 `API_SIGNATURE_SECRET`**。
-- **iOS 端已知边界**：不走 App Store 上架链路（支持软件源未签名 IPA / UDID 证书站分发页 / 企业或 Ad-Hoc OTA 三种在线更新模式）；固定极简影院深色主题与 iOS 26 原生悬浮底栏（固定首页 / 短剧 / 搜索，不消费后台 `bottom_tabs` 与 `app_theme_ui` 配置）；首页暂未实现直播模块；iOS 端 `ApiSignature` 需在 macOS 同步切至 HMAC-SHA256 才能通过服务端强制签名门。
+- **iOS 端已知边界**：不走 App Store 上架链路（支持软件源未签名 IPA / UDID 证书站分发页 / 企业或 Ad-Hoc OTA 三种在线更新模式，实际安装交给系统或外部签名器，App 不校验 IPA 字节）；固定极简影院深色主题与 iOS 26 原生悬浮底栏（固定首页 / 短剧 / 搜索，不消费后台 `bottom_tabs` 与 `app_theme_ui` 配置）；首页暂未实现直播模块；iOS `ApiSignature` 已使用 CryptoKit HMAC-SHA256 并与服务端/Android 测试向量一致，Release 缺少签名密钥时 fail-fast，更新元数据也要求完整的 SHA-256（缺失将不再提示更新）。
 - **支付只实测了易支付（Epay）**，微信/支付宝原生参数未接。
 - **默认按单机本地存储部署**：调度器已有 MySQL leader 锁，上传默认 `STORAGE_DRIVER=local`（`data/uploads`）；多主机扩容只需配置 `STORAGE_DRIVER=s3` 及 `S3_*` 即可切至对象存储（无需改 Nginx）。
 - **短剧广告 SSV 接口已就绪，但客户端 `AdGateway` 仍是 Noop**，需要你接入真实广告平台后才能真正解锁。

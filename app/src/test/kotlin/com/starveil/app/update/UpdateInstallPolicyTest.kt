@@ -14,6 +14,18 @@ import org.junit.Test
 class UpdateInstallPolicyTest {
 
     @Test
+    fun `更新包必须有完整的十六进制 SHA-256 摘要`() {
+        val valid = "a".repeat(64)
+        assertTrue(AppVersion(code = 2, sha256 = valid).hasValidSha256())
+        assertTrue(AppVersion(code = 2, sha256 = " ${valid.uppercase()} ").hasValidSha256())
+        assertFalse(AppVersion(code = 2, sha256 = "").hasValidSha256())
+        assertFalse(AppVersion(code = 2, sha256 = "a".repeat(63)).hasValidSha256())
+        assertFalse(AppVersion(code = 2, sha256 = "g".repeat(64)).hasValidSha256())
+        assertFalse(AppVersion(code = 2, sha256 = valid).copy(code = 1).isNewerThan(1))
+        assertTrue(AppVersion(code = 2, sha256 = valid).isNewerThan(1))
+    }
+
+    @Test
     fun `在时效窗口内升级到目标或更高版本时允许响应`() {
         val record = PendingUpdateRecord(
             targetCode = 4,

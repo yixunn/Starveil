@@ -53,7 +53,8 @@ public struct AppVersion: Sendable, Equatable, Codable, Identifiable {
     /// 校验下发的更新地址安全合法（仅放行 https:// 与合法 itms-services:// OTA 清单）。
     public var hasValidInstallURL: Bool {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let parsed = URL(string: trimmed) else { return false }
+        guard !trimmed.isEmpty, let parsed = URL(string: trimmed),
+              parsed.user == nil, parsed.password == nil else { return false }
         let scheme = parsed.scheme?.lowercased() ?? ""
         if scheme == "https" {
             return !(parsed.host ?? "").isEmpty
@@ -64,6 +65,8 @@ public struct AppVersion: Sendable, Equatable, Codable, Identifiable {
             let manifestRaw = items.first(where: { $0.name == "url" })?.value ?? ""
             guard action == "download-manifest",
                   let manifest = URL(string: manifestRaw),
+                  manifest.user == nil,
+                  manifest.password == nil,
                   manifest.scheme?.lowercased() == "https",
                   !(manifest.host ?? "").isEmpty else {
                 return false
@@ -73,13 +76,20 @@ public struct AppVersion: Sendable, Equatable, Codable, Identifiable {
         return false
     }
 
+    /// 更新元数据必须带完整十六进制 SHA-256；缺失时 fail-closed，不再提示更新。
+    /// 注意：iOS 实际安装交给系统/外部签名器，本属性只负责元数据门槛，不等于 App 已校验 IPA 字节。
+    public var hasValidSHA256: Bool {
+        let normalized = sha256.trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized.count == 64 && normalized.allSatisfy { $0.isHexDigit }
+    }
+
     public var isOTADirectInstall: Bool {
         installMode == .ota || url.lowercased().hasPrefix("itms-services://")
     }
 
-    /// 是否存在可安装的更新版本（code 必须大于当前 build 且地址合法）。
+    /// 是否存在可安装的更新版本（code 必须大于当前 build，地址与 SHA-256 元数据都合法）。
     public func isNewerThan(_ currentCode: Int) -> Bool {
-        code > 0 && code > currentCode && hasValidInstallURL
+        code > 0 && code > currentCode && hasValidInstallURL && hasValidSHA256
     }
 
     /// 读取当前 App Bundle 的版本名与构建号。

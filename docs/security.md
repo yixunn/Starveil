@@ -15,7 +15,7 @@
 | 接口鉴权、越权校验、支付验签、限流 | **服务端** | 同类后端常见 3 处可直接利用的越权，见本文件第 10 节；客户端不能替代 |
 | 内容版权、分发合规 | 运营 | 不在工程范围 |
 
-**客户端不做"伪安全"**：不实现自定义加密协议、不把客户端签名当成身份鉴权或权限边界（虽然服务端已强制校验 HMAC-SHA256 `apikey`/`keytime` 防直接裸调与重放，但业务权限、越权与支付校验仍完全以服务端会话与业务规则为准）。
+**客户端不做"伪安全"**：不实现自定义加密协议、不把客户端签名当成身份鉴权或权限边界。服务端已有 HMAC-SHA256 `apikey`/`keytime` 校验，但当前实现仅覆盖 method/path 与时间窗口，且同源 Web 豁免只信可伪造的请求头；它只能作为提高裸调成本的辅助层，不能宣称是不可绕过的安全边界。业务权限、越权与支付校验仍完全以服务端会话、RBAC/业务规则为准。
 
 ## 1. 传输安全
 
@@ -46,7 +46,7 @@
 - 仓库内**不得**出现任何真实密钥：签名口令、API key、广告 SDK key、友盟 key、
   推送 key、支付私钥。全部走 `local.properties`（不入库）或 CI 环境变量。
 - 签名配置从环境读取，缺失时 Release 构建**失败**而不是用调试签名兜底。
-- `apikey`/`keytime` 走 HMAC-SHA256 强校验（`<keytime>\n<UPPER_METHOD>\n<PATH>`，±300s 窗口），Android 通过构建期 `STARVEIL_API_SIGNATURE_SECRET` / `starveil.apiSignatureSecret` 注入（Release 缺失即失败），绝不硬编码入库，也绝不发送给第三方解析站或弹幕域名。
+- `apikey`/`keytime` 走 HMAC-SHA256 校验（`<keytime>\n<UPPER_METHOD>\n<PATH>`，±300s 窗口），Android 通过构建期 `STARVEIL_API_SIGNATURE_SECRET` / `starveil.apiSignatureSecret` 注入（Release 缺失即失败），绝不硬编码入库，也绝不发送给第三方解析站或弹幕域名。该共享密钥编译进安装包、签名不覆盖 query/body 且无 nonce，因此只作防裸调辅助；敏感接口必须叠加登录会话、权限和配额。
 - 混淆后不得在字符串常量里保留密钥（R8 不会加密字符串）。
 
 机器校验黑名单（`kt`/`xml`/`gradle` 文件）：
@@ -89,11 +89,14 @@
 
 ## 5. 下载与安装
 
-- 应用内更新**不做静默安装**：`DownloadManager` 下载 APK，校验通过后用
-  `ACTION_VIEW` 拉起系统安装器，由用户在系统界面确认。
-  manifest 声明 `REQUEST_INSTALL_PACKAGES` 只为拉起安装器这一条路径，代码里没有
-  自动安装或绕过用户确认的分支。
-- 下载文件必须校验：HTTPS + 服务端提供 SHA-256（或签名），不匹配即删除。
+- 应用内更新**不做静默安装**：`DownloadManager` 下载 APK 到应用专属目录，SHA-256
+  校验通过后用 `PackageInstaller` 提交系统安装会话并显式 `USER_ACTION_REQUIRED`，
+  由系统界面确认；异常才回退 `ACTION_VIEW`。manifest 的
+  `REQUEST_INSTALL_PACKAGES` 仅用于这条自更新路径，不请求免二次确认，也没有
+  自动安装或绕过系统确认的分支。
+- 下载文件必须校验：HTTPS + 服务端必须提供完整 64 位十六进制 SHA-256；缺失、
+  格式错误或不匹配即删除并失败。App 层摘要只保证收到的包与发行元数据一致，
+  不替代 Android 系统签名校验；可进一步比对当前签名证书摘要。
 - 下载目录用应用专属外部目录（`external-files/Documents`），**不写外部存储根目录**
   （写 `/sdcard/apkDownload.apk` 是不合规做法）。
 - FileProvider 的 `authorities` 只用 `${applicationId}.fileprovider`，
@@ -134,11 +137,11 @@ VIBRATE                       (点击触感：卡片/按钮/选集，走 Vibrato
 `READ_PHONE_STATE` 这类项，PR 里必须贴 `processReleaseMainManifest` 的合并结果再评审。
 
 明确**不申请**：`READ_PHONE_STATE`、`READ/WRITE_EXTERNAL_STORAGE`、
-`ACCESS_FINE/COARSE_LOCATION`、`REQUEST_INSTALL_PACKAGES`、
-`RECORD_AUDIO`。
+`ACCESS_FINE/COARSE_LOCATION`、`RECORD_AUDIO`。
 
 广告带来的取舍：TradPlus 接的几个三方广告源要 `READ_PHONE_STATE`（设备标识）
-与 `REQUEST_INSTALL_PACKAGES`（直接拉起安装）才给更高的出价。本仓库一律不申请，
+与 `REQUEST_INSTALL_PACKAGES`（直接拉起安装）才给更高的出价。本仓库不为此申请：
+`REQUEST_INSTALL_PACKAGES` 只用于自家签名更新的系统安装器确认，不用于广告直接拉起安装；
 代价是这些源的填充率与 eCPM 低一档。要放开就必须产品决策，而且三处一起改：
 manifest 声明、`allowedPermissions` 加条目、本节同步；缺一处 `check` 就红。
 
@@ -149,7 +152,7 @@ manifest 声明、`allowedPermissions` 加条目、本节同步；缺一处 `che
 | 悬浮窗画中画 | `SYSTEM_ALERT_WINDOW` | 方案 B 全局悬浮小窗（通过权限引导弹窗跳转系统设置授权；应用内与桌面均可继续播放） |
 | 语音搜索/语音弹幕 | `RECORD_AUDIO` | 首期不做；确需时运行时申请 + 说明用途 |
 | 扫码登录 | `CAMERA` | 本期做：仅扫码确认网页登录；运行时申请，不录像、不存图 |
-| 应用内更新 | `REQUEST_INSTALL_PACKAGES` | 已声明：`DownloadManager` 下载 + `ACTION_VIEW` 拉起系统安装器，用户确认 |
+| 应用内更新 | `REQUEST_INSTALL_PACKAGES` | 已声明：`DownloadManager` 下载 → 强制 SHA-256 校验 → `PackageInstaller` 系统确认（异常回退 `ACTION_VIEW`） |
 | 本地下载缓存 | 存储权限 | 应用专属外部目录，不申请存储权限 |
 
 ## 7. 第三方 SDK
@@ -193,7 +196,7 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 | 回调验签 | 验签失败一律拒绝，不 fail-open |
 | 后台账号接管 | 会话 HttpOnly + CSRF；管理员可启用 TOTP 两步验证；重置口令会清 TOTP 并吊销会话 |
 | C 端 Web 会话 | `user_check` 等会话 Cookie HttpOnly；登出必须走服务端轮换盐，不能只删浏览器 Cookie |
-| C 端接口签名与防重放 | `SignatureGate` 强制校验 `/api/v1.*` 的 HMAC-SHA256 `apikey`/`keytime`（±300s 窗口、恒定时间比对、空密钥 fail-closed 403）；同源 Web 走 Origin/Referer/Sec-Fetch-Site 放行；外部回调与公开清单显式白名单 |
+| C 端接口签名（辅助层） | `SignatureGate` 校验 `/api/v1.*` 的 HMAC-SHA256 `apikey`/`keytime`（±300s 窗口、恒定时间比对、空密钥 fail-closed 403），但同源 Web 豁免可被伪造头绕过、规范串未覆盖 query/body 且无 nonce；不能当作身份/权限边界，敏感接口必须另有会话、RBAC 与限流 |
 | C 端 Web 写请求 | SameSite=Lax + Origin / Sec-Fetch-Site 同源校验；非浏览器客户端（无这些头）保持兼容 |
 | 依赖漏洞 | CI 跑 `govulncheck` 与 `npm audit --audit-level=high`，任一失败即阻断 |
 
