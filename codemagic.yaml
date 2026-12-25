@@ -34,8 +34,8 @@ workflows:
           if [ -z "$APP" ]; then echo "没有找到 .app" >&2; exit 1; fi
           mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
-          cd build/ipa && zip -qry Starveil-0.1.7-unsigned.ipa Payload
-          ls -lh Starveil-0.1.7-unsigned.ipa
+          cd build/ipa && zip -qry Starveil-1.1.7-unsigned.ipa Payload
+          ls -lh Starveil-1.1.7-unsigned.ipa
     artifacts:
       - build/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
