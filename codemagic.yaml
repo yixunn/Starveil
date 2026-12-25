@@ -52,7 +52,7 @@ workflows:
       xcode: latest
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.starveil.ios
+        bundle_identifier: app.avafun.com
       vars:
         XCODE_PROJECT: "starveil-ios/Starveil.xcodeproj"
         XCODE_SCHEME: "Starveil"
