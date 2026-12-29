@@ -126,7 +126,10 @@ struct PlayerRewardAdOverlay: View {
             .padding(DesignSpacingToken.lg)
         }
         .onAppear { startAdPlayback() }
-        .onDisappear { adPlayer?.pause() }
+        .onDisappear {
+            adPlayer?.pause()
+            adPlayer = nil
+        }
         .task(id: session.token) { await runCountdownLoop() }
     }
 
