@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RESOURCES, type ResourceConfig } from './schema';
-import { fetchRows } from './resource-utils';
+import { fetchRows, toBody } from './resource-utils';
 
 /** 把 fetch 换成一个只回空列表的桩，并把每次请求的 URL 记下来。 */
 function stubFetch(): { urls: string[] } {
@@ -57,5 +57,27 @@ describe('fetchRows 的状态筛选', () => {
     const { urls } = stubFetch();
     await fetchRows(cfgOf('gbook'), { page: 1, keyword: '', filter: { status: '' } });
     expect(queryOf(urls).has('status')).toBe(false);
+  });
+});
+
+describe('toBody 的 ids 字段', () => {
+  it('专题的 vod_ids 从逗号串转成 int 数组', () => {
+    const body = toBody(cfgOf('topics'), {
+      title: '专题',
+      status: 'published',
+      sort: '2',
+      vod_ids: '473, 472，471 abc 0 -1',
+    });
+    expect(body.vod_ids).toEqual([473, 472, 471]);
+    expect(body.sort).toBe(2);
+    expect(body.status).toBe('published');
+  });
+
+  it('空字符串提交空数组，编辑时清空片单能生效', () => {
+    expect(toBody(cfgOf('topics'), { title: 'x', vod_ids: '' }).vod_ids).toEqual([]);
+  });
+
+  it('回显的数组原样规范化', () => {
+    expect(toBody(cfgOf('topics'), { title: 'x', vod_ids: [473, 0, 472] }).vod_ids).toEqual([473, 472]);
   });
 });

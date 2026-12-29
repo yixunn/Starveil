@@ -17,7 +17,7 @@ import { useSiteName, useStartup } from '@/shared/api/config';
 import { useFavoriteIds, useFavoriteToggle } from '@/shared/api/favorites';
 import { fetchVodPage } from '@/shared/api/vod';
 import type { PlayURL } from '@/shared/api/types';
-import { compactCount } from '@/shared/lib/format';
+import { compactCount, firstGlyph } from '@/shared/lib/format';
 import { shortplayTypeIds } from '@/shared/lib/shortplay';
 import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { useTwoRowGrid } from '@/shared/lib/useTwoRowGrid';
@@ -216,7 +216,7 @@ export function ShortPlayDetailPage() {
                 />
               ) : (
                 <div className="grid size-full place-items-center bg-[linear-gradient(155deg,var(--color-overlay),var(--color-sunken))]">
-                  <span className="font-display text-hero text-primary/12">{data.vod_name.slice(0, 1)}</span>
+                  <span className="font-display text-hero text-primary/12">{firstGlyph(data.vod_name)}</span>
                 </div>
               )}
               <span className="sp-poster-badge">

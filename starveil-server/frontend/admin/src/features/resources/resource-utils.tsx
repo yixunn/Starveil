@@ -92,7 +92,9 @@ export function useTree(rows: Row[], treeKey?: string): { row: Row; depth: numbe
 
   const roots = rows.filter((r) => {
     const parent = String(r[treeKey] ?? 0);
-    return parent === '0' || parent === '' || !known.has(parent);
+    // 顶级分类约定 parent_id=0；历史/手填数据里出现 parent_id 指向自身时同样当根节点，
+    // 否则这一行既不是根也会在 byParent 里找不到归属，整行从列表里消失。
+    return parent === '0' || parent === '' || parent === String(r.id ?? '') || !known.has(parent);
   });
   for (const root of roots) {
     out.push({ row: root, depth: 0 });
@@ -138,6 +140,16 @@ export function toBody(cfg: ResourceConfig, form: Row): Row {
   const body: Row = { ...form };
   for (const f of cfg.fields) {
     const v = body[f.key];
+    if (f.type === 'ids') {
+      // 表单里是「逗号/空格分隔」的字符串，后端字段是 []int 数组：
+      // 直接把字符串发过去会被 Go 判成「请求体不是合法 JSON」。
+      const raw = Array.isArray(v) ? v : String(v ?? '').split(/[\s,，]+/);
+      const ids = raw
+        .map((item) => Number(String(item).trim()))
+        .filter((n) => Number.isInteger(n) && n > 0);
+      body[f.key] = ids;
+      continue;
+    }
     if (v === undefined || v === '' || v === null) continue;
     if (f.type === 'number') {
       body[f.key] = Number(v);

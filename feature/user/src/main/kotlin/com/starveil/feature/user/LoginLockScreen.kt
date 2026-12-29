@@ -58,7 +58,7 @@ fun LoginLockScreen(
             BrandMark()
             Spacer(modifier = Modifier.height(Spacing.sm))
             Text(
-                text = "星幕",
+                text = "AVAFUN",
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )

@@ -1,6 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bell, CheckCircle } from '@phosphor-icons/react';
+import { useSession } from '@/shared/api/auth';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -23,7 +24,14 @@ function when(ts: number): string {
 export function MessagesPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const query = useQuery({ queryKey: ['messages'], queryFn: fetchMessages, staleTime: 60 * 1000, retry: 1 });
+  const session = useSession();
+  const query = useQuery({
+    queryKey: ['messages'],
+    queryFn: fetchMessages,
+    enabled: Boolean(session.data),
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
   const showLoading = useDelayedLoading(query.isLoading);
   const mark = useMutation({
     mutationFn: (ids: number[]) => markMessagesRead(ids),

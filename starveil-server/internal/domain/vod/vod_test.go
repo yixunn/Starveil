@@ -1,6 +1,9 @@
 package vod
 
-import "testing"
+import (
+	"testing"
+	"unicode/utf8"
+)
 
 func TestFilterNormalizedClampsPaging(t *testing.T) {
 	cases := []struct {
@@ -42,6 +45,24 @@ func TestFilterKeywordIsLengthLimited(t *testing.T) {
 	}
 	if got := (Filter{Keyword: long}).Normalized().Keyword; len(got) != MaxKeyword {
 		t.Fatalf("关键词应截到 %d，实际 %d", MaxKeyword, len(got))
+	}
+}
+
+func TestFilterKeywordTruncatesOnRuneBoundary(t *testing.T) {
+	// 25 个汉字 = 75 字节，按字节上限 64 截断后必须仍是合法 UTF-8，且不超过上限。
+	long := ""
+	for i := 0; i < 25; i++ {
+		long += "测"
+	}
+	kw := (Filter{Keyword: long}).Normalized().Keyword
+	if len(kw) > MaxKeyword {
+		t.Fatalf("关键词超过上限: %d 字节", len(kw))
+	}
+	if !utf8.ValidString(kw) {
+		t.Fatalf("关键词被切成了非法 UTF-8: %q", kw)
+	}
+	if kw != "测测测测测测测测测测测测测测测测测测测测测" {
+		t.Fatalf("应保留 21 个完整汉字（63 字节），实际 %q（%d 字节）", kw, len(kw))
 	}
 }
 

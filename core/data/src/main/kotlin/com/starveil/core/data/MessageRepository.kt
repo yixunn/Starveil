@@ -35,7 +35,7 @@ interface MessageRepository {
 class DefaultMessageRepository(private val api: MessageApi) : MessageRepository {
 
     override suspend fun list(page: Int, size: Int): AppResult<MessagePage> =
-        apiCall { api.messages(page, size) }
+        apiCall { api.messages(limit = (size * page.coerceAtLeast(1)).coerceIn(1, MAX_FETCH_LIMIT)) }
             .requireData()
             .flatMap { AppResult.Success(it.toDomain()) }
 
@@ -106,6 +106,9 @@ internal fun VersionDto.toDomain(): AppVersion = AppVersion(
     force = force,
     changelog = changelog,
 )
+
+/** 服务端 `ClientMessages` 的上限：超过 100 会退回默认 30，客户端不要越界。 */
+private const val MAX_FETCH_LIMIT = 100
 
 private const val KIND_PUSH = "push"
 private const val TEMPLATE_NOTICE = "notice"

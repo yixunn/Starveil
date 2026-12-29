@@ -70,24 +70,12 @@ func (s *HomeService) Spotlight(ctx context.Context, slot home.Slot, categoryID 
 	if err != nil {
 		return home.Spotlight{}, fmt.Errorf("service: 卡片位失败: %w", err)
 	}
-	if len(blocks) == 0 {
-		// 后台没配 hot/guess 时走自动切片（服务端算法），客户端不再自己从主列表硬切
-		if slot == home.SlotHot || slot == home.SlotGuess {
-			if auto, aerr := s.autoSpotlight(ctx, slot, maxInt(categoryID, 0)); aerr == nil && len(auto.Vods) > 0 {
-				return auto, nil
-			}
-		}
-		return home.Spotlight{Title: slot.DefaultTitle()}, nil
-	}
-	// 分类 Tab 优先用该分类自己的组；没有再回落到首页/全局组。
-	// 只按 sort 取第一条会让全局组（通常 id 更小）永远压住分类组。
-	first := blocks[0]
-	if categoryID > 0 {
-		for _, b := range blocks {
-			if b.CategoryID == categoryID {
-				first = b
-				break
-			}
+	first := pickSpotlightBlock(blocks, categoryID)
+	// 后台没配 hot/guess（或配了空壳区块、一部片都没选）时走自动切片：
+	// 否则种子里的空 featured/hot/guess 区块会让首页三排永远是空的。
+	if len(first.Vods) == 0 && (slot == home.SlotHot || slot == home.SlotGuess) {
+		if auto, aerr := s.autoSpotlight(ctx, slot, maxInt(categoryID, 0)); aerr == nil && len(auto.Vods) > 0 {
+			return auto, nil
 		}
 	}
 	title := first.Title
@@ -147,6 +135,44 @@ func (s *HomeService) FilterTypeIDs(ctx context.Context) ([]int, error) {
 		return nil, fmt.Errorf("service: 过滤分类读取失败: %w", err)
 	}
 	return splitIDs(settings["filter_type_id"]), nil
+}
+
+// pickSpotlightBlock 选出这次要展示的卡片位区块。
+//
+// 分类 Tab 优先用该分类自己的组，其次全局组，再看任意有影片的组；
+// 带影片的优先于空壳区块——种子里预置的 featured/hot/guess 区块没有选片时，
+// 不能让它把自动切片挡掉。全都为空时保留原来的标题选择顺序。
+func pickSpotlightBlock(blocks []home.Block, categoryID int) home.Block {
+	if len(blocks) == 0 {
+		return home.Block{}
+	}
+	find := func(match func(home.Block) bool) (home.Block, bool) {
+		for _, b := range blocks {
+			if len(b.Vods) > 0 && match(b) {
+				return b, true
+			}
+		}
+		return home.Block{}, false
+	}
+	if categoryID > 0 {
+		if b, ok := find(func(b home.Block) bool { return b.CategoryID == categoryID }); ok {
+			return b
+		}
+	}
+	if b, ok := find(func(b home.Block) bool { return b.CategoryID == 0 }); ok {
+		return b
+	}
+	if b, ok := find(func(home.Block) bool { return true }); ok {
+		return b
+	}
+	if categoryID > 0 {
+		for _, b := range blocks {
+			if b.CategoryID == categoryID {
+				return b
+			}
+		}
+	}
+	return blocks[0]
 }
 
 func maxInt(a, b int) int {

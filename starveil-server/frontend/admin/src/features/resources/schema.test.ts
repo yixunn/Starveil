@@ -175,3 +175,17 @@ describe('审核状态筛选', () => {
     }
   });
 });
+
+describe('资源动作矩阵', () => {
+  it('用户页只有编辑（改组/状态），不暴露后端没有的新增与删除', () => {
+    expect(RESOURCES.users?.noCreate).toBe(true);
+    expect(RESOURCES.users?.noDelete).toBe(true);
+  });
+
+  it('可写的资源都指向已登记的保存接口', () => {
+    const writable = ['topics', 'live', 'livegroups', 'sources', 'categories', 'groups', 'plans', 'players', 'users', 'danmaku', 'comments', 'gbook'];
+    for (const key of writable) {
+      expect(RESOURCES[key]?.endpoint).toBeTruthy();
+    }
+  });
+});

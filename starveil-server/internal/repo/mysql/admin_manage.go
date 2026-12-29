@@ -308,7 +308,8 @@ func (r *AdminOpsRepo) AdminListUsers(ctx context.Context, keyword string, page,
 	args := make([]any, 0, 3)
 	if keyword != "" {
 		cond += " AND (username LIKE ? OR phone LIKE ?)"
-		args = append(args, "%"+keyword+"%", "%"+keyword+"%")
+		like := "%" + escapeLike(keyword) + "%"
+		args = append(args, like, like)
 	}
 	var total int
 	if err := r.db.db.QueryRowContext(ctx,
@@ -339,20 +340,35 @@ func (r *AdminOpsRepo) AdminListUsers(ctx context.Context, keyword string, page,
 
 // AdminUpdateUser 改用户组/状态。
 //
-// 换到付费组（group_id > 0）时，如果用户到期时间为空或已过期，**同时补一个兜底期**：
+// 只有换到**付费组**（不是注册默认组 / 游客组）时，才在到期时间为空或已过期时补一个兜底期：
 // IsVIP 判的是「group_id > 0 且 expires_at > now」，只改组不写到期时间，会出现
 // "后台看起来已改成 VIP、客户端实际还是普通用户"——这是最典型的对不上。
+//
+// 反过来，把用户改回默认组 / 游客组 / 0 时必须清掉到期时间：普通账号的 group_id 同样 > 0
+// （注册就归入默认组），留着未来的到期时间会让普通用户被 IsVIP 判成会员。
 //
 // 兜底 30 天而不是组上的月数：account_group 已经没有价格/时长语义（那些迁到了
 // member_plan），这里只是保证人工改组不漏写；精确时长应该走正式发放
 // （支付回调 / 积分兑换 / 卡密），那些路径都会按套餐 days 落到 grant 区间里。
+const adminUpdateUserSQL = "UPDATE account SET group_id = ?, status = ?," +
+	" expires_at = CASE" +
+	" WHEN ? <= 0 OR ? IN (SELECT id FROM account_group WHERE is_default = 1 OR guest_default = 1) THEN NULL" +
+	" WHEN expires_at IS NULL OR expires_at <= ? THEN DATE_ADD(?, INTERVAL 30 DAY)" +
+	" ELSE expires_at END WHERE id = ?"
+
 func (r *AdminOpsRepo) AdminUpdateUser(
 	ctx context.Context, id int64, groupID int, status string, now time.Time,
 ) error {
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE account SET group_id = ?, status = ?,
- expires_at = CASE WHEN ? > 0 AND (expires_at IS NULL OR expires_at <= ?)
-   THEN DATE_ADD(?, INTERVAL 30 DAY) ELSE expires_at END
- WHERE id = ?`, groupID, status, groupID, now, now, id); err != nil {
+	var exists bool
+	if err := r.db.db.QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM account WHERE id = ?)", id).Scan(&exists); err != nil {
+		return fmt.Errorf("mysql: 查询用户失败: %w", err)
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	if _, err := r.db.db.ExecContext(ctx, adminUpdateUserSQL,
+		groupID, status, groupID, groupID, now, now, id); err != nil {
 		return fmt.Errorf("mysql: 更新用户失败: %w", err)
 	}
 	return nil

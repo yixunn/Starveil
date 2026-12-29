@@ -102,14 +102,17 @@ func (s *AdminHomeService) Blocks(ctx context.Context) ([]mysql.BlockRow, error)
 
 // SaveBlock 校验并保存专区；VodIDs 非 nil 时同步顺序。
 func (s *AdminHomeService) SaveBlock(ctx context.Context, b mysql.BlockRow) (int, error) {
-	if err := validateTitle(b.Title); err != nil {
-		return 0, err
+	if !b.Slot.Valid() {
+		return 0, fmt.Errorf("service: 非法卡片位 %q", b.Slot)
+	}
+	// 标题留空是合法输入：读侧会回落到 slot.DefaultTitle()，后台文案也写着「留空用默认文案」。
+	if strings.TrimSpace(b.Title) != "" {
+		if err := validateTitle(b.Title); err != nil {
+			return 0, err
+		}
 	}
 	if err := validateStatus(b.Status); err != nil {
 		return 0, err
-	}
-	if !b.Slot.Valid() {
-		return 0, fmt.Errorf("service: 非法卡片位 %q", b.Slot)
 	}
 	if b.CategoryID < 0 {
 		return 0, fmt.Errorf("service: category_id 不能为负")
@@ -158,6 +161,9 @@ func (s *AdminHomeService) SaveLink(ctx context.Context, l mysql.LinkRow) (int, 
 func normalizeLink(l *mysql.LinkRow) error {
 	if err := validateTitle(l.Title); err != nil {
 		return err
+	}
+	if len([]rune(l.Title)) > 50 {
+		return fmt.Errorf("service: 入口标题不能超过 50 个字")
 	}
 	if err := validateStatus(l.Status); err != nil {
 		return err

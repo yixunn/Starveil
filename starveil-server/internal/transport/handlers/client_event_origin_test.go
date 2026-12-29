@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 )
@@ -40,5 +41,23 @@ func TestEventOriginWhitelistOverridesHost(t *testing.T) {
 	r.Header.Set("Origin", "https://evil.example")
 	if eventOriginAllowed(r) {
 		t.Fatal("白名单外的 Origin 应拒绝")
+	}
+}
+
+func TestClientEventUsesInjectedOrigins(t *testing.T) {
+	h := &ClientContent{origins: func(context.Context) []string { return []string{"https://allowed.example"} }}
+	r := httptest.NewRequest("POST", "http://api.example/api/v1.client/event", nil)
+	r.Header.Set("Origin", "https://allowed.example")
+	if !h.eventOriginAllowed(r) {
+		t.Fatal("后台配置的白名单 Origin 应放行")
+	}
+	r.Header.Set("Origin", "https://evil.example")
+	if h.eventOriginAllowed(r) {
+		t.Fatal("白名单外的 Origin 应拒绝")
+	}
+	h2 := &ClientContent{origins: func(context.Context) []string { return nil }}
+	r.Header.Set("Origin", "http://api.example")
+	if !h2.eventOriginAllowed(r) {
+		t.Fatal("未配置白名单时应回落到同源判断")
 	}
 }

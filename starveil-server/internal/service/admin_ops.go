@@ -19,6 +19,7 @@ type AdminOpsRepo interface {
 	ListLiveGroups(ctx context.Context) ([]mysql.LiveGroupRow, error)
 	SaveLiveGroup(ctx context.Context, g mysql.LiveGroupRow) (int, error)
 	DeleteLiveGroup(ctx context.Context, id int) error
+	LiveGroupExists(ctx context.Context, id int) (bool, error)
 
 	ListLives(ctx context.Context) ([]mysql.LiveRow, error)
 	SaveLive(ctx context.Context, l mysql.LiveRow) (int, error)
@@ -98,6 +99,9 @@ func (s *AdminOpsService) SaveLiveGroup(ctx context.Context, g mysql.LiveGroupRo
 	if strings.TrimSpace(g.Name) == "" {
 		return 0, fmt.Errorf("service: 分组名不能为空")
 	}
+	if len([]rune(g.Name)) > 64 {
+		return 0, fmt.Errorf("分组名不能超过 64 个字")
+	}
 	if err := validateStatus(g.Status); err != nil {
 		return 0, err
 	}
@@ -130,8 +134,20 @@ func (s *AdminOpsService) SaveLive(ctx context.Context, l mysql.LiveRow) (int, e
 	if strings.TrimSpace(l.Name) == "" {
 		return 0, fmt.Errorf("service: 直播名称不能为空")
 	}
+	if len([]rune(l.Name)) > 100 {
+		return 0, fmt.Errorf("直播名称不能超过 100 个字")
+	}
 	if strings.TrimSpace(l.URL) == "" {
 		return 0, fmt.Errorf("service: 播放地址不能为空")
+	}
+	if l.GroupID > 0 {
+		ok, err := s.repo.LiveGroupExists(ctx, l.GroupID)
+		if err != nil {
+			return 0, fmt.Errorf("service: 校验直播分组失败: %w", err)
+		}
+		if !ok {
+			return 0, fmt.Errorf("直播分组不存在，请先在直播分组里创建")
+		}
 	}
 	if err := validateStatus(l.Status); err != nil {
 		return 0, err

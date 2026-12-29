@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarCheck, Copy, Gift, ShareNetwork } from '@phosphor-icons/react';
 import { AuthGate } from '@/shared/auth/AuthGate';
-import { sessionKeys } from '@/shared/api/auth';
+import { sessionKeys, useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
 import { ErrorState } from '@/shared/ui/States';
 import { PageHeader } from '@/shared/ui/PageHeader';
@@ -39,12 +39,14 @@ async function copyToClipboard(text: string): Promise<boolean> {
 
 export function PointsPage() {
   const queryClient = useQueryClient();
+  const session = useSession();
+  const signedIn = Boolean(session.data);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [shareFeedback, setShareFeedback] = useState('');
-  const sign = useQuery({ queryKey: ['points', 'sign'], queryFn: fetchSignState, staleTime: 30 * 1000, retry: 1 });
-  const tasks = useQuery({ queryKey: ['points', 'tasks'], queryFn: fetchTasks, staleTime: 30 * 1000, retry: 1 });
-  const share = useQuery({ queryKey: ['points', 'share'], queryFn: fetchShareInfo, staleTime: 5 * 60 * 1000, retry: 1 });
+  const sign = useQuery({ queryKey: ['points', 'sign'], queryFn: fetchSignState, enabled: signedIn, staleTime: 30 * 1000, retry: 1 });
+  const tasks = useQuery({ queryKey: ['points', 'tasks'], queryFn: fetchTasks, enabled: signedIn, staleTime: 30 * 1000, retry: 1 });
+  const share = useQuery({ queryKey: ['points', 'share'], queryFn: fetchShareInfo, enabled: signedIn, staleTime: 5 * 60 * 1000, retry: 1 });
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['points'] });

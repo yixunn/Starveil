@@ -42,10 +42,12 @@ final class CoreModelRulesTests: XCTestCase {
     }
 
     func testAppVersionUpdateRulesAndInstallURLBuilders() {
+        let digest = String(repeating: "a", count: 64)
         let validIPA = AppVersion(
             code: 2,
             name: "1.1.0",
             url: "https://cdn.example.com/starveil.ipa",
+            sha256: digest,
             changelog: "第一条\n\n  第二条  ",
             installMode: .ipaSource,
             sourceURL: "https://api.example.com/api/v1.main/iosSource.json"
@@ -58,15 +60,28 @@ final class CoreModelRulesTests: XCTestCase {
             code: 3,
             name: "1.2.0",
             url: "itms-services://?action=download-manifest&url=https://api.example.com/api/v1.main/iosManifest.plist",
+            sha256: digest.uppercased(),
             installMode: .ota
         )
         XCTAssertTrue(validOTA.isNewerThan(2))
         XCTAssertTrue(validOTA.isOTADirectInstall)
 
-        let unsafeHTTP = AppVersion(code: 5, name: "2.0.0", url: "http://evil.example.com/a.ipa")
+        let unsafeHTTP = AppVersion(code: 5, name: "2.0.0", url: "http://evil.example.com/a.ipa", sha256: digest)
         XCTAssertFalse(unsafeHTTP.isNewerThan(1))
-        let badOTA = AppVersion(code: 5, name: "2.0.0", url: "itms-services://?action=bad&url=http://evil.com/x")
+        let badOTA = AppVersion(
+            code: 5, name: "2.0.0", url: "itms-services://?action=bad&url=http://evil.com/x", sha256: digest
+        )
         XCTAssertFalse(badOTA.isNewerThan(1))
+        let noDigest = AppVersion(code: 5, name: "2.0.0", url: validIPA.url)
+        XCTAssertFalse(noDigest.isNewerThan(1))
+        let badDigest = AppVersion(
+            code: 5, name: "2.0.0", url: validIPA.url, sha256: String(repeating: "g", count: 64)
+        )
+        XCTAssertFalse(badDigest.isNewerThan(1))
+        let userInfo = AppVersion(
+            code: 5, name: "2.0.0", url: "https://user:pass@cdn.example.com/a.ipa", sha256: digest
+        )
+        XCTAssertFalse(userInfo.isNewerThan(1))
 
         XCTAssertTrue(
             AppVersion.trollStoreInstallURL(for: validIPA.url)?.absoluteString

@@ -62,6 +62,12 @@ func (u Uploads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = rc.Close() }()
 
+	// 头像/封面等公开上传物按文件名定位、不随内容变化，允许浏览器与 CDN 短缓存；
+	// 提现收款码等敏感目录保持不加缓存头，避免被中间层留存。
+	if !isSensitive(rel) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
+
 	if rs, ok := rc.(io.ReadSeeker); ok {
 		http.ServeContent(w, r, path.Base(rel), info.ModTime, rs)
 		return

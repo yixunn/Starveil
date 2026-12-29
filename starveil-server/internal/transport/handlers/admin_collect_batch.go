@@ -52,7 +52,7 @@ func (h *AdminCollect) EnqueueByTypes(w http.ResponseWriter, r *http.Request) {
 
 	typeIDs := in.TypeIDs
 	if len(typeIDs) == 0 {
-		types, err := h.fetcher.FetchTypes(r.Context(), src.APIURL, src.APIType, src.CollectParam)
+		types, err := h.fetchSourceTypes(r.Context(), src)
 		if err != nil {
 			transport.FailMsg(w, apierr.ParamInvalid, "拉取源站分类失败："+err.Error())
 			return

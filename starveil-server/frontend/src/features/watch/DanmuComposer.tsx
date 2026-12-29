@@ -12,6 +12,7 @@ type Props = {
     onReset: () => void;
   };
   value: string;
+  sending?: boolean;
   onChange: (value: string) => void;
   onSubmit: (mode: 0 | 1 | 2, color: string) => void;
   loggedIn: boolean;
@@ -19,7 +20,7 @@ type Props = {
 };
 
 /** 输入框左侧是弹幕设置/开关，右侧是颜色配置 + 发送/登录。 */
-export function DanmuComposer({ controls, value, onChange, onSubmit, loggedIn, redirect }: Props) {
+export function DanmuComposer({ controls, value, sending = false, onChange, onSubmit, loggedIn, redirect }: Props) {
   const [mode, setMode] = useState<0 | 1 | 2>(0);
   const [color, setColor] = useState('--color-onimage');
 
@@ -45,9 +46,10 @@ export function DanmuComposer({ controls, value, onChange, onSubmit, loggedIn, r
         {loggedIn ? (
           <button
             type="submit"
-            className="mr-1 h-6 w-16 shrink-0 rounded-control bg-raised text-body font-medium text-primary"
+            disabled={sending || !value.trim()}
+            className="mr-1 h-6 w-16 shrink-0 rounded-control bg-raised text-body font-medium text-primary disabled:opacity-45"
           >
-            发送
+            {sending ? '发送中' : '发送'}
           </button>
         ) : (
           <Link

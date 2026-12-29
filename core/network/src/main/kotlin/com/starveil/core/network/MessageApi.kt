@@ -17,11 +17,15 @@ import retrofit2.http.Query
  */
 interface MessageApi {
 
-    /** 消息列表：公告与推送共用，靠 `kind` 区分。 */
+    /**
+     * 消息列表：公告与推送共用，靠 `kind` 区分。
+     *
+     * 后端只认 `limit`（`v1.main/messages` 的 handler 读 `q.Get("limit")`），
+     * `page` / `size` 会被静默忽略，连未读红点的 `size=1` 也会退化成整页拉取。
+     */
     @GET(ApiPaths.MESSAGES)
     suspend fun messages(
-        @Query("page") page: Int = 1,
-        @Query("size") size: Int = DEFAULT_PAGE_SIZE,
+        @Query("limit") limit: Int = DEFAULT_PAGE_SIZE,
     ): ApiEnvelopeDto<MessageListDto>
 
     /** 批量标记已读。 */

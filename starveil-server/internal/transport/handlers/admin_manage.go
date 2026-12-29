@@ -152,10 +152,17 @@ func (h *AdminManage) Overview(w http.ResponseWriter, r *http.Request) {
 }
 
 // UserDetail 用户详情：GET /admin/api/users/detail?id=
+//
+// 口径：id 非法 / 记录不存在回 400，仓库层故障回 9500——不能把
+// 「查库失败」伪装成参数错误，更不能把内网错误原文发给浏览器。
 func (h *AdminManage) UserDetail(w http.ResponseWriter, r *http.Request) {
 	d, err := h.svc.UserDetail(r.Context(), int64(atoi(r.URL.Query().Get("id"))))
 	if err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		if errors.Is(err, mysql.ErrNotFound) {
+			transport.FailMsg(w, apierr.ParamInvalid, "用户不存在")
+			return
+		}
+		failValidateOrInternal(w, r, "查询用户详情失败", err)
 		return
 	}
 	transport.OK(w, d)
@@ -165,7 +172,11 @@ func (h *AdminManage) UserDetail(w http.ResponseWriter, r *http.Request) {
 func (h *AdminManage) VodDetail(w http.ResponseWriter, r *http.Request) {
 	v, err := h.svc.VodDetail(r.Context(), atoi(r.URL.Query().Get("id")))
 	if err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		if errors.Is(err, mysql.ErrNotFound) {
+			transport.FailMsg(w, apierr.ParamInvalid, "影片不存在")
+			return
+		}
+		failValidateOrInternal(w, r, "查询片库详情失败", err)
 		return
 	}
 	transport.OK(w, v)

@@ -66,15 +66,27 @@ func (r *AdminOpsRepo) RecordAdProgress(ctx context.Context, token string, accou
 
 // CompleteAdSession 核销广告会话；令牌无效/过期/已用或观看未完成都返回错误。
 func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, accountID int64) error {
+	// 核销会话与写解锁记录必须在同一个事务里：先提交 unlocked=1 再插 episode_unlock
+	// 的话，第二步失败时令牌已经作废、解锁记录却没落库，用户看完广告什么也没拿到，
+	// 重试还会被当成"令牌已用"。行锁让并发的两次核销只有一次能通过门槛。
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mysql: 开启广告核销事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var (
 		required, progress    int
 		startedAt, progressAt sql.NullTime
 		elapsedSec, heartbeat sql.NullInt64
+		vodID, episodeNo      int
 	)
-	err := r.db.db.QueryRowContext(ctx, `SELECT required_sec, progress_sec, started_at, progress_at,
- TIMESTAMPDIFF(SECOND, started_at, NOW(3)), TIMESTAMPDIFF(SECOND, progress_at, NOW(3))
- FROM ad_session WHERE token = ? AND account_id = ? AND unlocked = 0 AND expires_at > NOW(3)`,
-		token, accountID).Scan(&required, &progress, &startedAt, &progressAt, &elapsedSec, &heartbeat)
+	err = tx.QueryRowContext(ctx, `SELECT required_sec, progress_sec, started_at, progress_at,
+ TIMESTAMPDIFF(SECOND, started_at, NOW(3)), TIMESTAMPDIFF(SECOND, progress_at, NOW(3)),
+ vod_id, episode_no
+ FROM ad_session WHERE token = ? AND account_id = ? AND unlocked = 0 AND expires_at > NOW(3) FOR UPDATE`,
+		token, accountID).Scan(&required, &progress, &startedAt, &progressAt, &elapsedSec, &heartbeat,
+		&vodID, &episodeNo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sql.ErrNoRows
 	}
@@ -93,7 +105,7 @@ func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, acco
 			return ErrAdIncomplete
 		}
 	}
-	res, err := r.db.db.ExecContext(ctx, `UPDATE ad_session SET unlocked = 1
+	res, err := tx.ExecContext(ctx, `UPDATE ad_session SET unlocked = 1
  WHERE token = ? AND account_id = ? AND unlocked = 0 AND expires_at > NOW(3)`, token, accountID)
 	if err != nil {
 		return fmt.Errorf("mysql: 核销广告会话失败: %w", err)
@@ -102,16 +114,12 @@ func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, acco
 		return sql.ErrNoRows
 	}
 	// 解锁记录写进 episode_unlock（账号 × 影片 × 集号，不含线路），供播放地址接口判断
-	var (
-		vodID, episodeNo int
-	)
-	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT vod_id, episode_no FROM ad_session WHERE token = ?", token).Scan(&vodID, &episodeNo); err != nil {
-		return fmt.Errorf("mysql: 读取广告会话失败: %w", err)
-	}
-	if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO episode_unlock
+	if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO episode_unlock
  (account_id, vod_id, episode_no, source) VALUES (?,?,?, 'ad')`, accountID, vodID, episodeNo); err != nil {
 		return fmt.Errorf("mysql: 写解锁记录失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mysql: 提交广告核销失败: %w", err)
 	}
 	return nil
 }
@@ -150,13 +158,18 @@ WHERE g.status = 'published' ORDER BY g.id DESC LIMIT ?`, limit)
 	return out, rows.Err()
 }
 
-// AddGbook 写留言（写入即可见）。
+// AddGbook 写留言：普通内容写入即可见，命中敏感词时 pending 进审核队列。
 //
 // 留言板是公开的问候区，不是评论区：这里的口径是"先发后审"——
-// 默认 published，出问题由后台按 id 改成 rejected 撤下。
-func (r *AdminOpsRepo) AddGbook(ctx context.Context, accountID int64, content string) (int64, error) {
+// 默认 published，出问题由后台按 id 改成 rejected 撤下；敏感词命中则直接
+// 落 pending，等后台「留言审核」通过后才对外可见。
+func (r *AdminOpsRepo) AddGbook(ctx context.Context, accountID int64, content string, pending bool) (int64, error) {
+	status := "published"
+	if pending {
+		status = "pending"
+	}
 	res, err := r.db.db.ExecContext(ctx,
-		`INSERT INTO gbook (account_id, content, status) VALUES (?,?, 'published')`, accountID, content)
+		`INSERT INTO gbook (account_id, content, status) VALUES (?,?, ?)`, accountID, content, status)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 写留言失败: %w", err)
 	}

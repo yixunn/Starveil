@@ -5,7 +5,7 @@
  * 表单控件三处共用——放在 schema.ts 里会让那份登记表越长越难读。
  */
 
-export type FieldType = 'text' | 'number' | 'select' | 'textarea' | 'switch' | 'image';
+export type FieldType = 'text' | 'number' | 'select' | 'textarea' | 'switch' | 'image' | 'ids';
 
 export type Field = {
   key: string;
@@ -133,6 +133,10 @@ export type ResourceConfig = {
   idKey: string;
   /** 是否只读（订单/用户这类不给新增） */
   readonly?: boolean;
+  /** 后端只有更新接口、没有新增接口时隐藏「新增」（用户页） */
+  noCreate?: boolean;
+  /** 后端只有更新/停用接口、没有删除接口时隐藏行内「删除」（用户页） */
+  noDelete?: boolean;
   /** 表格里显示的列 */
   columns: ColumnSpec[];
   /** 编辑表单字段 */

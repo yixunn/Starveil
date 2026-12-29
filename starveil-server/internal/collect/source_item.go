@@ -19,6 +19,8 @@ type SourceItem struct {
 	VodTime     string     `json:"vod_time"`
 	VodPlayURL  string     `json:"vod_play_url"`
 	VodPlayFrom string     `json:"vod_play_from"`
+	// 片长：苹果CMS 的 vod_duration 多为 "93分钟" 这种带单位文本，也可能为空。
+	VodDuration string `json:"vod_duration"`
 
 	VodSub         string  `json:"vod_sub"`
 	VodClass       string  `json:"vod_class"`

@@ -157,7 +157,7 @@ class FilterViewModel(
 
         private const val FIRST_PAGE = 1
 
-        private val SELECTABLE_ORDERS = setOf(VodOrder.HITS, VodOrder.SCORE, VodOrder.HITS_MONTH)
+        private val SELECTABLE_ORDERS = setOf(VodOrder.HITS, VodOrder.SCORE)
 
         fun factory(
             repository: VodRepository,

@@ -306,7 +306,7 @@ export function LoginPage() {
             <GithubLogo className="h-3.5 w-3.5" aria-hidden />
             GitHub
           </a>
-          <span>© 2026 星幕 · Starveil</span>
+          <span>© 2026 AVAFUN</span>
         </div>
       </footer>
     </div>

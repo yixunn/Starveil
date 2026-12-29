@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/handlers"
+	"github.com/RemotePinee/starveil-server/internal/web/streamproxy"
 )
 
 type clientWiring struct {
@@ -69,6 +71,7 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		mysql.NewTrailerCutoutRepo(db), mysql.NewAdminHomeRepo(db), mysql.NewVodRepo(db))
 	contentSvc := service.NewClientContentService(
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))
+	contentSvc.SetSensitiveFilter(service.LoadSensitiveFilter())
 	handlers.NewHome(homeSvc).WithTrailer(trailerSvc).WithVersions(contentSvc).Register(d)
 	gate := playGate(accountSvc)
 	vodSvc := service.NewVodService(mysql.NewVodRepo(db))
@@ -94,6 +97,13 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		vod:      vodSvc,
 		content:  contentSvc,
 	}
+}
+
+// newStreamProxy 装配 Web 同源流代理：来源白名单取片库剧集地址出现过的域名，
+// 再用 STREAM_PROXY_HOSTS 增补；白名单 5 分钟刷新一次（见 streamproxy.AllowList）。
+func newStreamProxy(logger *slog.Logger, db *mysql.DB, extraHosts []string) http.Handler {
+	allow := streamproxy.NewAllowList(extraHosts, mysql.NewVodRepo(db).EpisodeHosts, 5*time.Minute)
+	return streamproxy.New(streamproxy.Options{Allow: allow, Logger: logger})
 }
 
 func wireEventRedis(logger *slog.Logger, accountSvc *service.AccountService, redisAddr string) *redisx.Client {
@@ -127,6 +137,11 @@ func startWarmup(ctx context.Context, logger *slog.Logger, a *app,
 	a.workers.Add(1)
 	go func() {
 		defer a.workers.Done()
+		defer func() {
+			if v := recover(); v != nil {
+				logger.Error("预热任务 panic，已恢复", slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
+			}
+		}()
 		warmCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
 		if err := mysql.NewVodRepo(a.db).EnsureFacetTags(warmCtx); err != nil {

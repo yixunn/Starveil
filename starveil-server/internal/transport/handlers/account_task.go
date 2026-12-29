@@ -3,14 +3,12 @@ package handlers
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
-	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
@@ -204,9 +202,9 @@ func redeemErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
 	transport.Fail(w, code)
 }
 
-// uploadAvatar 接收头像文件并落盘。
+// uploadAvatar 接收头像文件，校验并存成重新编码后的图片。
 //
-// 约束：单文件 ≤2MB、只接受 jpeg/png/webp；文件名由服务端按账号 id 生成，
+// 约束：单文件 ≤2MB、只接受真实可解码的 jpeg/png/webp；文件名与扩展名由服务端生成，
 // 不使用客户端提供的文件名（避免路径穿越与覆盖他人文件）。
 func (h *Account) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.currentAccount(w, r)
@@ -218,18 +216,24 @@ func (h *Account) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "文件过大或格式错误")
 		return
 	}
-	file, header, err := r.FormFile("file")
+	file, _, err := r.FormFile("file")
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "缺少文件")
 		return
 	}
 	defer func() { _ = file.Close() }()
 
-	url, err := saveAvatar(r.Context(), h.uploadStore(), id, file, header.Header.Get("Content-Type"))
+	img, err := normalizeClientImage(file)
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
+	key := "avatar/u" + strconv.FormatInt(id, 10) + img.ext
+	if err := putClientImage(r.Context(), h.uploadStore(), key, img); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	url := "/uploads/" + key
 	if err := h.svc.SetAvatar(r.Context(), id, url); err != nil {
 		transport.Fail(w, accountErrCode(err))
 		return
@@ -237,7 +241,7 @@ func (h *Account) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, dto.UploadFileResp{File: url})
 }
 
-// uploadWithdraw 提现收款码上传：返回 `data.file`，提交提现时原样作为 qrcode 回传。
+// uploadWithdraw 提现收款码上传：校验并重新编码后返回 `data.file`，提交提现时作为 qrcode 回传。
 //
 // 路径前缀固定 /upload/withdraw/（客户端与插件都按这个前缀校验）。
 func (h *Account) uploadWithdraw(w http.ResponseWriter, r *http.Request) {
@@ -250,56 +254,24 @@ func (h *Account) uploadWithdraw(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "文件过大或格式错误")
 		return
 	}
-	file, header, err := r.FormFile("file")
+	file, _, err := r.FormFile("file")
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "缺少文件")
 		return
 	}
 	defer func() { _ = file.Close() }()
 
-	url, err := saveUpload(r.Context(), h.uploadStore(), file, header.Header.Get("Content-Type"), "withdraw",
-		strconv.FormatInt(id, 10)+"_"+strconv.FormatInt(time.Now().Unix(), 10))
+	img, err := normalizeClientImage(file)
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
+	name := strconv.FormatInt(id, 10) + "_" + strconv.FormatInt(time.Now().Unix(), 10)
+	key := "withdraw/" + name + img.ext
+	if err := putClientImage(r.Context(), h.uploadStore(), key, img); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	url := "/upload/" + key
 	transport.OK(w, dto.UploadFileResp{File: url})
-}
-
-// saveUpload 通用对象存储写入：文件名由服务端拼，扩展名走白名单。
-func saveUpload(ctx context.Context, store storage.Store, src io.Reader, contentType, dir, name string) (string, error) {
-	ext := extensionOf(contentType)
-	if ext == "" {
-		return "", errors.New("只支持 jpeg/png/webp")
-	}
-	key := dir + "/" + name + ext
-	if err := store.Put(ctx, key, src, contentType); err != nil {
-		return "", errors.New("保存文件失败")
-	}
-	return "/upload/" + key, nil
-}
-
-func saveAvatar(ctx context.Context, store storage.Store, accountID int64, src io.Reader, contentType string) (string, error) {
-	ext := extensionOf(contentType)
-	if ext == "" {
-		return "", errors.New("只支持 jpeg/png/webp")
-	}
-	key := "avatar/u" + strconv.FormatInt(accountID, 10) + ext
-	if err := store.Put(ctx, key, src, contentType); err != nil {
-		return "", errors.New("保存文件失败")
-	}
-	return "/uploads/" + key, nil
-}
-
-func extensionOf(contentType string) string {
-	switch contentType {
-	case "image/jpeg":
-		return ".jpg"
-	case "image/png":
-		return ".png"
-	case "image/webp":
-		return ".webp"
-	default:
-		return ""
-	}
 }

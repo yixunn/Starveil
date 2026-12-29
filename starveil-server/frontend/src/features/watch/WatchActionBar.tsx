@@ -12,6 +12,7 @@ type DanmuBar = {
   onChange: (patch: Partial<DanmuConfig>) => void;
   onReset: () => void;
   onText: (value: string) => void;
+  sending: boolean;
   onSubmit: (mode: 0 | 1 | 2, color: string) => void;
 };
 
@@ -39,6 +40,7 @@ export function WatchActionBar({ vodId, sid, nid, redirect, loggedIn, showCommen
           onReset: danmu.onReset,
         }}
         value={danmu.text}
+        sending={danmu.sending}
         onChange={danmu.onText}
         onSubmit={danmu.onSubmit}
         loggedIn={danmu.loggedIn}

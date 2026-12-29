@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChatCircleText, PaperPlaneTilt } from '@phosphor-icons/react';
+import { useSession } from '@/shared/api/auth';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { api, ApiError } from '@/shared/api/client';
 import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
@@ -23,7 +24,14 @@ export function FeedbackPage() {
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const list = useQuery({ queryKey: ['gbook'], queryFn: fetchGbook, staleTime: 60 * 1000, retry: 1 });
+  const session = useSession();
+  const list = useQuery({
+    queryKey: ['gbook'],
+    queryFn: fetchGbook,
+    enabled: Boolean(session.data),
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
   const showListLoading = useDelayedLoading(list.isLoading);
   const submit = useMutation({
     mutationFn: () => api.post<string>('v1.gbook', { content: content.trim() }),
@@ -107,8 +115,8 @@ export function FeedbackPage() {
               {(list.data?.list ?? []).map((item) => (
                 <article key={item.gbook_id} className="rounded-card bg-surface p-5">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-micro text-secondary">{item.user_nick_name || '匿名'}</p>
-                    <span className="text-micro text-tertiary">
+                    <p className="min-w-0 truncate text-micro text-secondary">{item.user_nick_name || '匿名'}</p>
+                    <span className="shrink-0 text-micro text-tertiary">
                       {item.created_at ? new Date(item.created_at * 1000).toLocaleDateString('zh-CN') : ''}
                     </span>
                   </div>

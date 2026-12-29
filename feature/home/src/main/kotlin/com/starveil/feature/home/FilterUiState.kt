@@ -188,7 +188,6 @@ private fun orderRow(selected: String): FilterRow = FilterRow(
         FilterOption(ALL_LABEL, FILTER_ALL),
         FilterOption("最热", VodOrder.HITS),
         FilterOption("评分", VodOrder.SCORE),
-        FilterOption("月榜", VodOrder.HITS_MONTH),
     ),
     selected = selected,
 )

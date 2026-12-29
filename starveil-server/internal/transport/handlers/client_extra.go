@@ -48,6 +48,7 @@ func (h *ClientContent) playURL(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	rewritePlayURLsForWeb(r, &info)
 	transport.OK(w, info)
 }
 
@@ -84,7 +85,7 @@ func (h *ClientContent) lineFeedback(w http.ResponseWriter, r *http.Request) {
 //
 // 白名单事件 + 按账号/IP 1 秒冷却；成功回 204，body 为空，不阻塞客户端跳转。
 func (h *ClientContent) clientEvent(w http.ResponseWriter, r *http.Request) {
-	if !eventOriginAllowed(r) {
+	if !h.eventOriginAllowed(r) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -115,16 +116,30 @@ func (h *ClientContent) clientEvent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// eventOriginAllowed 校验埋点来源：环境变量白名单优先，否则要求同源。
+// eventOriginAllowed 校验埋点来源：后台设置优先、env 回退（通过注入的解析器），
+// 都为空时要求同源。
+func (h *ClientContent) eventOriginAllowed(r *http.Request) bool {
+	var allow []string
+	if h.origins != nil {
+		allow = h.origins(r.Context())
+	}
+	return eventOriginAllowedWith(r, allow)
+}
+
+// eventOriginAllowed 是只认环境变量白名单的兼容入口（单测与未注入解析器时使用）。
 func eventOriginAllowed(r *http.Request) bool {
+	return eventOriginAllowedWith(r, splitOriginList(os.Getenv("ASSISTANT_EVENT_ORIGINS")))
+}
+
+func eventOriginAllowedWith(r *http.Request, allow []string) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	// 原生 App（Android）没有 Origin；浏览器把 file:// 等场景发成 "null"。
 	// 两者都放行，存在真实 Origin 时才校验白名单。
 	if origin == "" || strings.EqualFold(origin, "null") {
 		return true
 	}
-	if allow := strings.TrimSpace(os.Getenv("ASSISTANT_EVENT_ORIGINS")); allow != "" {
-		for _, item := range strings.Split(allow, ",") {
+	if len(allow) > 0 {
+		for _, item := range allow {
 			if strings.EqualFold(strings.TrimSpace(item), origin) {
 				return true
 			}
@@ -136,6 +151,16 @@ func eventOriginAllowed(r *http.Request) bool {
 		return false
 	}
 	return strings.EqualFold(u.Host, r.Host)
+}
+
+func splitOriginList(raw string) []string {
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // trailerURL 取预告片的首条地址：?vod_id=
@@ -205,8 +230,39 @@ func (h *ClientContent) trailerStream(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(k, v)
 		}
 	}
+	// 预告片可能比全局 WriteTimeout（20s）更长：清掉默认写截止时间，
+	// 每块写入单独带空闲超时，既不中途断流，也不让卡住的客户端长期占连接。
+	if rc := http.NewResponseController(w); rc != nil {
+		_ = rc.SetWriteDeadline(time.Time{})
+	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	_, _ = relayStreamBody(w, resp.Body)
+}
+
+// trailerWriteIdleTimeout 是单块数据写往客户端的最长等待。
+const trailerWriteIdleTimeout = 60 * time.Second
+
+func relayStreamBody(w http.ResponseWriter, src io.Reader) (int64, error) {
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 32<<10)
+	var written int64
+	for {
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			_ = rc.SetWriteDeadline(time.Now().Add(trailerWriteIdleTimeout))
+			wn, writeErr := w.Write(buf[:n])
+			written += int64(wn)
+			if writeErr != nil {
+				return written, writeErr
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return written, nil
+			}
+			return written, readErr
+		}
+	}
 }
 
 // trailerHTTPClient 只用于代理预告流：不设整体超时（长视频要连续读），

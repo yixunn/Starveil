@@ -364,6 +364,7 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 		"messages": r.ops.DeleteMessage, "versions": r.ops.DeleteVersion,
 		"categories": r.catalog.DeleteCategory, "groups": r.catalog.DeleteGroup,
 		"plans":   r.catalog.DeletePlan,
+		"players": r.catalog.DeletePlayer,
 		"tasks":   r.tasks.Delete,
 		"danmaku": r.catalog.DeleteDanmaku, "comments": r.catalog.DeleteComment,
 		"cards": r.commerce.DeleteCard, "paychannels": r.commerce.DeletePayChannel,
@@ -371,6 +372,7 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 		"adminusers": r.adminUsers.Delete,
 		// 解绑：DELETE collect/binds/{源分类id}?source_id=N
 		"collect/binds": r.collect.DeleteBind,
+		"collect/sources": r.collect.DeleteSource,
 	}
 }
 

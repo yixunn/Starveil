@@ -6,6 +6,7 @@ import type { Progress } from '@/shared/api/types';
 import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { firstGlyph } from '@/shared/lib/format';
 import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { fetchHistory } from '@/shared/api/community';
 
@@ -43,7 +44,7 @@ function HistoryRow({ item }: { item: Progress }) {
           />
         ) : (
           <span className="grid size-full place-items-center font-display text-title text-tertiary">
-            {item.vod_name.slice(0, 1)}
+            {firstGlyph(item.vod_name)}
           </span>
         )}
       </div>

@@ -270,6 +270,6 @@ internal object SharePoster {
     private const val SHADOW_RADIUS = 14f
     private const val SHADOW_DY = 5f
 
-    private const val DEFAULT_TITLE = "星幕影视"
+    private const val DEFAULT_TITLE = "AVAFUN"
     private const val DEFAULT_DESC = "好片都在这儿"
 }

@@ -52,7 +52,7 @@ func (s *AccountService) Progress(ctx context.Context, id int64, vodID, episodeN
 
 // SaveProgress 保存进度。
 func (s *AccountService) SaveProgress(ctx context.Context, id int64, p mysql.Progress) error {
-	if p.VodID <= 0 || p.Position < 0 {
+	if p.VodID <= 0 || p.Position < 0 || p.SourceIndex < 0 || p.EpisodeNo < 0 {
 		return ErrWeakInput
 	}
 	return s.repo.SaveProgress(ctx, id, p)

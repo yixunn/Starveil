@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { buildColumns } from './resource-columns';
@@ -15,6 +15,7 @@ import { describeTestResult, testCollectSource } from './collect-test';
 import { ResourceFormFields } from './ResourceFormFields';
 import { ResourceDetail } from './ResourceDetail';
 import { PagerFoot } from './PagerFoot';
+import { readResourceUrlState, useSyncResourceUrl } from './resource-url';
 import { ResourceToolbar } from './ResourceToolbar';
 import {
   PAGE_SIZE,
@@ -51,11 +52,12 @@ export function ResourcePage({
   const cfg = RESOURCES[name] as ResourceConfig;
   const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
+  const [urlInit] = useState(readResourceUrlState);
+  const [page, setPage] = useState(urlInit.page);
+  const [search, setSearch] = useState(urlInit.search);
 
   // 初值取 schema 的 filter.defaultValue（待审）：默认档只写在 schema 一处，不在这里重复
-  const [status, setStatus] = useState(() => String(cfg.filter?.defaultValue ?? ''));
+  const [status, setStatus] = useState(() => urlInit.status ?? String(cfg.filter?.defaultValue ?? ''));
   // 输入到请求之间隔 300ms：每敲一个字打一次接口既费配额，也会出现响应乱序
   const keyword = useDebouncedValue(search.trim(), 300);
   const [form, setForm] = useState<Row>({});
@@ -92,8 +94,11 @@ export function ResourcePage({
     if (query.error instanceof AuthError) setAuthed(false);
   }, [query.error]);
 
-  // 换关键字回到第 1 页
+  // 换关键字回到第 1 页；首次挂载保留地址栏里的页码（刷新/后退恢复视图）
+  const firstKeyword = useRef(keyword);
   useEffect(() => {
+    if (firstKeyword.current === keyword) return;
+    firstKeyword.current = keyword;
     setPage(1);
   }, [keyword]);
 
@@ -104,6 +109,9 @@ export function ResourcePage({
   useEffect(() => {
     setPicked((prev) => (prev.size === 0 ? prev : new Set()));
   }, [page, keyword]);
+
+  const defaultStatus = String(cfg.filter?.defaultValue ?? '');
+  useSyncResourceUrl({ page, search, status, defaultStatus, hasFilter: Boolean(cfg.filter) });
 
   /** 换筛选：同一帧里回到第 1 页并清空勾选（勾着的行可能已不在新结果里）。 */
   function changeFilter(next: string) {
@@ -168,8 +176,9 @@ export function ResourcePage({
        * 重取列表比在客户端记「改前快照」可靠——服务端可能还改了别的字段。
        */
       if (selectedID) {
-        const rows = await fetchRows(cfg, { page: 1, keyword: '' });
-        const row = rows.list.find((r) => String(r[cfg.idKey]) === String(selectedID));
+        const local = rows.find((r) => String(r[cfg.idKey]) === String(selectedID));
+        const fetched = local ? null : await fetchRows(cfg, { page: 1, keyword: '' });
+        const row = local ?? fetched?.list.find((r) => String(r[cfg.idKey]) === String(selectedID));
         if (row) setForm(row);
       }
     } finally {
@@ -180,7 +189,9 @@ export function ResourcePage({
   /** 行内动作：POST 到配置的路径，成功后刷新列表。 */
   async function runRowAction(a: RowAction, row: Row) {
     // 二次确认走全局弹窗（原生 window.confirm 与后台视觉不一致）
+    if (busyID) return;
     if (a.confirm && !(await confirm({ title: a.confirm, okText: a.label, danger: true }))) return;
+    setBusyID(String(row[cfg.idKey]));
     setError('');
     setNotice('');
     try {
@@ -189,6 +200,8 @@ export function ResourcePage({
       await reload();
     } catch (err) {
       setError(errorText(err, `${a.label}失败，请重试`));
+    } finally {
+      setBusyID(null);
     }
   }
 
@@ -321,6 +334,9 @@ export function ResourcePage({
           onFilterChange={changeFilter}
           onNew={() => {
             setDetail(null);
+            setSelectedID(null);
+            setError('');
+            setNotice('');
             // 初值带上 schema 的默认（下拉第一项 / 开关关），
             // 否则没点过的 select 会以空串提交，后端直接判"非法状态"
             setForm(initialForm(cfg));
@@ -367,6 +383,7 @@ export function ResourcePage({
                     <button
                       key={a.label}
                       type="button"
+                      disabled={busyID !== null}
                       className={`row-act${a.danger ? ' row-act-danger' : ''}`}
 
                       onClick={() => void runRowAction(a, row)}
@@ -416,7 +433,7 @@ export function ResourcePage({
                       >
                         编辑
                       </button>
-                      {confirmID === String(row[cfg.idKey]) ? (
+                      {cfg.noDelete ? null : confirmID === String(row[cfg.idKey]) ? (
                         <button
                           type="button"
                           className="rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
@@ -485,7 +502,7 @@ export function ResourcePage({
             />
           </div>
           <div className="pane-foot">
-            <button type="button" className="btn btn-ghost" onClick={() => setForm({})}>
+            <button type="button" className="btn btn-ghost" onClick={() => { setForm({}); setSelectedID(null); }}>
               清空
             </button>
             {/* 采集源专用：探测源站格式，回包里的 api_type 自动写进表单 */}

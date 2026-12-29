@@ -35,8 +35,11 @@ func (s *AttemptStore) AttemptStat(
 		total, failed int
 		lastFailed    sql.NullTime
 	)
+	// MAX(时间列) 在 MySQL 里返回字符串类型，driver 不会按 DATETIME 解析成
+	// time.Time，直接 Scan 会报 unsupported Scan；显式 CAST 回 DATETIME 才能
+	// 走 DSN 的 parseTime。
 	err := s.db.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(succeeded = 0), 0),
- MAX(CASE WHEN succeeded = 0 THEN created_at END)
+ CAST(MAX(CASE WHEN succeeded = 0 THEN created_at END) AS DATETIME)
 FROM auth_attempt WHERE scope = ? AND subject = ? AND created_at >= ?`,
 		string(key.Scope), key.Subject, since).Scan(&total, &failed, &lastFailed)
 	if err != nil {

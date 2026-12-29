@@ -66,6 +66,14 @@ export function SearchPage() {
   const list = query.data?.list ?? [];
   const updating = Boolean(query.data) && query.isFetching && query.isPlaceholderData;
 
+  useEffect(() => {
+    if (!query.data || total <= 0 || page <= totalPages) return;
+    void navigate({
+      to: '/search',
+      search: { wd, ...(totalPages > 1 ? { page: totalPages } : {}) },
+    });
+  }, [query.data, total, totalPages, page, wd, navigate]);
+
   return (
     <main className="screen-pad">
       <div className="page-shell">

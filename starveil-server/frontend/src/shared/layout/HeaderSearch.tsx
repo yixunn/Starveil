@@ -4,6 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight, ClockCounterClockwise, MagnifyingGlass, Trash, X } from '@phosphor-icons/react';
 import { useStartup } from '@/shared/api/config';
 import { fetchVodPage } from '@/shared/api/vod';
+import { firstGlyph } from '@/shared/lib/format';
 import { clearSearchHistory, readSearchHistory, recordSearchHistory } from '@/shared/lib/searchHistory';
 
 /**
@@ -236,7 +237,7 @@ export function HeaderSearch() {
                 }}
               >
                 <span className="header-search-thumb">
-                  {vod.vod_pic ? <img src={vod.vod_pic} alt="" loading="lazy" /> : vod.vod_name.slice(0, 1)}
+                  {vod.vod_pic ? <img src={vod.vod_pic} alt="" loading="lazy" /> : firstGlyph(vod.vod_name)}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-kicker font-medium text-primary">{vod.vod_name}</span>

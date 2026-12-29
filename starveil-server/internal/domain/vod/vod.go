@@ -200,10 +200,7 @@ func (f Filter) Normalized() Filter {
 		out.Limit = MaxLimit
 	}
 
-	out.Keyword = strings.TrimSpace(out.Keyword)
-	if len(out.Keyword) > MaxKeyword {
-		out.Keyword = out.Keyword[:MaxKeyword]
-	}
+	out.Keyword = truncateUTF8(strings.TrimSpace(out.Keyword), MaxKeyword)
 	out.Area = strings.TrimSpace(out.Area)
 	out.Year = strings.TrimSpace(out.Year)
 	out.Lang = strings.TrimSpace(out.Lang)
@@ -217,6 +214,24 @@ func (f Filter) Normalized() Filter {
 
 // Offset 是 SQL OFFSET。
 func (f Filter) Offset() int { return (f.Page - 1) * f.Limit }
+
+// truncateUTF8 按字节上限截断，但不把多字节字符切成半个。
+//
+// 关键词会直接进 MySQL 的 utf8mb4 比较；按字节硬切会留下非法 UTF-8 序列，
+// 严格模式下查询报 1366，宽松模式下也会变成替换符、搜不到任何东西。
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := 0
+	for i := range s {
+		if i > maxBytes {
+			break
+		}
+		cut = i
+	}
+	return s[:cut]
+}
 
 func positiveUnique(in []int) []int {
 	if len(in) == 0 {

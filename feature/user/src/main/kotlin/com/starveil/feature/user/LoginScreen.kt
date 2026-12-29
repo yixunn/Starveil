@@ -79,7 +79,7 @@ private fun LoginContent(
     modifier: Modifier = Modifier,
 ) {
     AuthScaffold(
-        title = "星幕",
+        title = "AVAFUN",
         subtitle = "登录后同步收藏、观看记录与会员权益",
         onBack = actions.onBack,
         modifier = modifier,

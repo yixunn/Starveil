@@ -77,7 +77,7 @@ private extension StarveilUpdateSheet {
         HStack(alignment: .center, spacing: DesignSpacingToken.md) {
             appIconMark
             VStack(alignment: .leading, spacing: DesignSpacingToken.xxs) {
-                Text("星幕 \(displayVersionName)")
+                Text("AVAFUN \(displayVersionName)")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(theme.onImage)
                     .lineLimit(1)

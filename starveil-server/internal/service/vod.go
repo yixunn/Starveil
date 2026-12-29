@@ -24,7 +24,15 @@ const (
 	vodListCacheTTL           = 20 * time.Second
 	vodListQueryTimeout       = 12 * time.Second
 	vodListCacheMaxItems      = 512
+	vodDetailCacheTTL         = 30 * time.Second
+	vodDetailQueryTimeout     = 12 * time.Second
+	vodDetailCacheMaxItems    = 512
 )
+
+type vodDetailKey struct {
+	id       int
+	relLimit int
+}
 
 // VodReader 是内容读取的抽象，便于 handler 测试注入假实现。
 type VodReader interface {
@@ -48,6 +56,7 @@ type VodService struct {
 	repo            VodReader
 	categoriesCache *ttlCache[struct{}, []vod.Category]
 	listCache       *ttlCache[string, Page]
+	detailCache     *ttlCache[vodDetailKey, vod.Detail]
 }
 
 // NewVodService 构造服务。
@@ -59,6 +68,9 @@ func NewVodService(repo VodReader) *VodService {
 		),
 		listCache: newBoundedTTLCache[string, Page](
 			vodListCacheTTL, vodListQueryTimeout, vodListCacheMaxItems, time.Now,
+		),
+		detailCache: newBoundedTTLCache[vodDetailKey, vod.Detail](
+			vodDetailCacheTTL, vodDetailQueryTimeout, vodDetailCacheMaxItems, time.Now,
 		),
 	}
 }
@@ -99,14 +111,33 @@ func (s *VodService) Detail(ctx context.Context, id, relLimit int) (vod.Detail, 
 	if limit > maxRelated {
 		limit = maxRelated
 	}
-	detail, err := s.repo.Detail(ctx, id, limit)
+	// 详情一次要拼主表、线路、相关推荐等近十条查询，走 30 秒 SWR 缓存；
+	// 返回前深拷贝，避免调用方（付费墙就地改写 URL/Locked）污染缓存里的共享切片。
+	key := vodDetailKey{id: id, relLimit: limit}
+	detail, err := s.detailCache.getStale(ctx, key, func(c context.Context) (vod.Detail, error) {
+		return s.repo.Detail(c, id, limit)
+	})
 	if err != nil {
 		if errors.Is(err, mysql.ErrNotFound) {
 			return vod.Detail{}, mysql.ErrNotFound
 		}
 		return vod.Detail{}, fmt.Errorf("service: 详情失败: %w", err)
 	}
-	return detail, nil
+	return cloneDetail(detail), nil
+}
+
+func cloneDetail(d vod.Detail) vod.Detail {
+	out := d
+	out.Related = slices.Clone(d.Related)
+	if d.Sources != nil {
+		out.Sources = make([]vod.Source, len(d.Sources))
+		for i, s := range d.Sources {
+			cs := s
+			cs.Episodes = slices.Clone(s.Episodes)
+			out.Sources[i] = cs
+		}
+	}
+	return out
 }
 
 // Categories 返回分类树，并为每个节点补上筛选页的四维候选值。
@@ -144,6 +175,7 @@ func (s *VodService) InvalidateCategories() {
 	}
 	s.categoriesCache.invalidateAll()
 	s.listCache.invalidateAll()
+	s.detailCache.invalidateAll()
 }
 
 // Warm 在启动期预热分类与首屏列表缓存，消除冷启动第一个访问者的等待。

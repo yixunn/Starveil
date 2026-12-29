@@ -133,6 +133,11 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const listItems = list.data?.list ?? [];
   const visibleCount = useProgressiveCount(listItems.length, 21);
+
+  useEffect(() => {
+    if (!list.data || total <= 0 || page <= totalPages) return;
+    onSearch({ ...search, page: totalPages });
+  }, [list.data, total, totalPages, page, onSearch, search]);
   const updating = listReady && list.isFetching && list.isPlaceholderData;
   const { containerRef: sortRef, indicatorRef: sortIndicatorRef } = useSlidingIndicator<HTMLDivElement>(
     typesReady && orderRow ? orderRow.selected || 'latest' : null,

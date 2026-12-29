@@ -26,7 +26,7 @@ public struct AssistantScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
-        .starveilPageHeader("星幕 AI") {
+        .starveilPageHeader("AVAFUN AI") {
             if !viewModel.isEmptyState {
                 Button {
                     viewModel.reset()
@@ -150,7 +150,7 @@ public struct AssistantScreen: View {
             Image(systemName: "sparkles")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(theme.brandGold)
-            Text("星幕 AI")
+            Text("AVAFUN AI")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(theme.onImageFaint)
             if let statusText, !statusText.isEmpty {

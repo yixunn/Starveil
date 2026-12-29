@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampHeroDesc,
   compactCount,
+  firstGlyph,
   linkHref,
   safeExternalHref,
   safeFrameUrl,
@@ -16,6 +17,14 @@ describe('compactCount', () => {
     expect(compactCount(9999)).toBe('9999');
     expect(compactCount(15_000)).toBe('1.5万');
     expect(compactCount(100_000_000)).toBe('1.0亿');
+  });
+});
+
+describe('firstGlyph', () => {
+  it('keeps emoji surrogate pairs intact and trims blanks', () => {
+    expect(firstGlyph('  仙逆')).toBe('仙');
+    expect(firstGlyph('😀短剧')).toBe('😀');
+    expect(firstGlyph('   ')).toBe('');
   });
 });
 

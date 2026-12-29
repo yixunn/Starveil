@@ -96,7 +96,7 @@ func (h *AdminCollect) SourceTypes(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在或没有地址")
 		return
 	}
-	types, err := h.fetcher.FetchTypes(r.Context(), src.APIURL, src.APIType, src.CollectParam)
+	types, err := h.fetchSourceTypes(r.Context(), src)
 	if err != nil {
 		// 源站的原始错误要带给运营：403、证书过期、返回 HTML 都靠它定位
 		transport.FailMsg(w, apierr.ParamInvalid, "拉取源站分类失败："+err.Error())

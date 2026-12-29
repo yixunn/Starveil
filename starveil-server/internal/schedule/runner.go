@@ -10,6 +10,7 @@ package schedule
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -149,16 +150,28 @@ func (r *Runner) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	r.log.Info("定时任务调度器启动")
-	r.tick(ctx)
+	r.safeTick(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			r.log.Info("定时任务调度器退出")
 			return
 		case <-ticker.C:
-			r.tick(ctx)
+			r.safeTick(ctx)
 		}
 	}
+}
+
+// safeTick 给一轮定时任务兜底：后台协程里的 panic 不走 HTTP 的 Recover，
+// 一次空指针就会把整个 API 进程带走（所幸 systemd 会拉起，但所有在线请求
+// 与进行中的采集都会被切断）。这里把 panic 记日志，下一分钟照常再跑。
+func (r *Runner) safeTick(ctx context.Context) {
+	defer func() {
+		if v := recover(); v != nil {
+			r.log.Error("定时任务 tick panic，已恢复", "panic", v, "stack", string(debug.Stack()))
+		}
+	}()
+	r.tick(ctx)
 }
 
 // guardOrders 每轮的两条订单治理。

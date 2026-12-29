@@ -137,7 +137,7 @@ internal fun LoginHeader(
         }
         Spacer(modifier = Modifier.height(Spacing.md))
         Text(
-            text = "登录星幕",
+            text = "登录 AVAFUN",
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -224,7 +224,7 @@ private fun LoginFormBody(
  * 品牌标记：一小段强调色横线 + 英文名。
  *
  * 不放 logo 图：登录层压在任意页面之上，位图在浅色海报上会糊边；
- * 一根 24×2dp 的线足够说明"这是星幕"，也不抢标题。
+ * 一根 24×2dp 的线足够说明"这是 AVAFUN"，也不抢标题。
  */
 @Composable
 internal fun BrandMark(modifier: Modifier = Modifier) {

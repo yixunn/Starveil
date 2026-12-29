@@ -10,11 +10,23 @@ data class AppVersion(
     val code: Int = 0,
     val name: String = "",
     val url: String = "",
-    /** 安装前的校验值；空串表示后端没提供，跳过校验但会记日志。 */
+    /** 安装包 SHA-256（64 位十六进制）；缺失或格式非法时不得下载/安装更新。 */
     val sha256: String = "",
     val force: Boolean = false,
     val changelog: String = "",
 ) {
-    /** 是否比当前安装的版本新。 */
-    fun isNewerThan(currentCode: Int): Boolean = code > currentCode && code > 0
+    /** 更新包摘要必须是完整 SHA-256；缺摘要的旧后端不能触发 fail-open 下载。 */
+    fun hasValidSha256(): Boolean {
+        val normalized = sha256.trim()
+        return normalized.length == SHA256_HEX_LENGTH &&
+            normalized.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    /** 是否比当前安装的版本新，且带有可校验的完整摘要。 */
+    fun isNewerThan(currentCode: Int): Boolean =
+        code > currentCode && code > 0 && hasValidSha256()
+
+    private companion object {
+        const val SHA256_HEX_LENGTH = 64
+    }
 }

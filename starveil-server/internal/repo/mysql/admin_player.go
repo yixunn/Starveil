@@ -40,7 +40,7 @@ func (r *AdminOpsRepo) AdminListPlayers(ctx context.Context, wd string, page, li
 	where, args := "", []any{}
 	if wd = strings.TrimSpace(wd); wd != "" {
 		where = " WHERE (code LIKE ? OR show_name LIKE ?)"
-		like := "%" + wd + "%"
+		like := "%" + escapeLike(wd) + "%"
 		args = append(args, like, like)
 	}
 
@@ -59,7 +59,7 @@ func (r *AdminOpsRepo) AdminListPlayers(ctx context.Context, wd string, page, li
 	//nolint:gosec // where 只由本文件拼 ? 占位符，取值全部参数化
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, code, show_name, need_parse,
  parse_url, COALESCE(parse_json_url,''), code_file, COALESCE(code_js,''), target, tip, des, sort, status
-FROM vodplayer`+where+` ORDER BY sort DESC, id LIMIT ? OFFSET ?`, listArgs...)
+FROM vodplayer`+where+` ORDER BY sort DESC, id DESC LIMIT ? OFFSET ?`, listArgs...)
 
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询播放器失败: %w", err)

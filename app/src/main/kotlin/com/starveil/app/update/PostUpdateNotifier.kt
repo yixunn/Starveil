@@ -67,7 +67,7 @@ internal object PostUpdateNotifier {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("星幕已更新至 $versionLabel")
+            .setContentTitle("AVAFUN 已更新至 $versionLabel")
             .setContentText("点此立即打开新版本")
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

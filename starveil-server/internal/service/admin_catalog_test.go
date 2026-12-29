@@ -14,7 +14,8 @@ import (
 // 多调了别的（比如保存后又查一次列表）会因 nil 接口 panic 而当场暴露。
 type fakePlanAdminRepo struct {
 	AdminCatalogRepo
-	saved []mysql.PlanAdminRow
+	saved          []mysql.PlanAdminRow
+	publishedGroup int
 }
 
 func (f *fakePlanAdminRepo) AdminSavePlan(
@@ -22,6 +23,10 @@ func (f *fakePlanAdminRepo) AdminSavePlan(
 ) (int, error) {
 	f.saved = append(f.saved, p)
 	return 11, nil
+}
+
+func (f *fakePlanAdminRepo) AdminGroupIsPublished(_ context.Context, groupID int) (bool, error) {
+	return f.publishedGroup == groupID, nil
 }
 
 // validPlan 是一档配置完整的月卡：30 元 / 500 积分 / 30 天。
@@ -37,7 +42,7 @@ func validPlan() mysql.PlanAdminRow {
 // 少了这一步，后台「填了 500 积分」看着保存成功，价目表却下发 points_price=0，
 // 表现是所有套餐都不开放积分兑换，而且没有任何报错。
 func TestSavePlanKeepsPointsPrice(t *testing.T) {
-	repo := &fakePlanAdminRepo{}
+	repo := &fakePlanAdminRepo{publishedGroup: 3}
 	id, err := NewAdminCatalogService(repo).SavePlan(context.Background(), validPlan())
 	if err != nil {
 		t.Fatalf("正常套餐不该保存失败: %v", err)
@@ -57,7 +62,7 @@ func TestSavePlanKeepsPointsPrice(t *testing.T) {
 func TestSavePlanAllowsZeroPointsPrice(t *testing.T) {
 	p := validPlan()
 	p.PointsPrice = 0
-	repo := &fakePlanAdminRepo{}
+	repo := &fakePlanAdminRepo{publishedGroup: 3}
 	if _, err := NewAdminCatalogService(repo).SavePlan(context.Background(), p); err != nil {
 		t.Fatalf("积分价 0 应允许保存: %v", err)
 	}
@@ -73,7 +78,7 @@ func TestSavePlanAllowsZeroPointsPrice(t *testing.T) {
 func TestSavePlanRejectsNegativePointsPrice(t *testing.T) {
 	p := validPlan()
 	p.PointsPrice = -1
-	repo := &fakePlanAdminRepo{}
+	repo := &fakePlanAdminRepo{publishedGroup: 3}
 	_, err := NewAdminCatalogService(repo).SavePlan(context.Background(), p)
 	if err == nil {
 		t.Fatal("负积分价必须被拒")
@@ -94,9 +99,25 @@ func TestSavePlanStillRejectsZeroPrice(t *testing.T) {
 	p := validPlan()
 	p.PriceYuan = 0
 	p.PointsPrice = 500
-	repo := &fakePlanAdminRepo{}
+	repo := &fakePlanAdminRepo{publishedGroup: 3}
 	if _, err := NewAdminCatalogService(repo).SavePlan(context.Background(), p); err == nil {
 		t.Fatal("现金价 0 仍必须被拒")
+	}
+	if len(repo.saved) != 0 {
+		t.Fatal("校验失败时不能落库")
+	}
+}
+
+// TestSavePlanRejectsMissingGroup 套餐必须指向一个存在且上架的会员组。
+//
+// 不存在的 group_id 会被落库，用户付款后拿不到任何有效归属；
+// 后台只看到保存成功，问题要到客诉才暴露。
+func TestSavePlanRejectsMissingGroup(t *testing.T) {
+	p := validPlan()
+	repo := &fakePlanAdminRepo{publishedGroup: 0}
+	_, err := NewAdminCatalogService(repo).SavePlan(context.Background(), p)
+	if err == nil {
+		t.Fatal("会员组不存在时必须被拒")
 	}
 	if len(repo.saved) != 0 {
 		t.Fatal("校验失败时不能落库")

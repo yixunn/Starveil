@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -21,11 +22,20 @@ type AdminCollect struct {
 	// 单独持有一个 Fetcher（而不是每次 new）是为了复用同一个 http.Client，
 	// 连接池与 SSRF 防护配置都在它身上。
 	fetcher *collect.Fetcher
+	// typesCache 缓存采集源分类列表，避免每次打开绑定页都去打慢源站。
+	typesCache *sourceTypesCache
 }
 
 // NewAdminCollect 构造处理器；queue 为 nil 表示未配置 Redis。
 func NewAdminCollect(q *collect.Queue, svc *service.AdminCollectService, f *collect.Fetcher) *AdminCollect {
-	return &AdminCollect{queue: q, svc: svc, fetcher: f}
+	return &AdminCollect{queue: q, svc: svc, fetcher: f, typesCache: newSourceTypesCache()}
+}
+
+// fetchSourceTypes 拉取采集源分类（带短时缓存与并发合并）。
+func (h *AdminCollect) fetchSourceTypes(ctx context.Context, src *mysql.CollectSourceRow) ([]collect.SourceType, error) {
+	return h.typesCache.get(ctx, src.ID, func(c context.Context) ([]collect.SourceType, error) {
+		return h.fetcher.FetchTypes(c, src.APIURL, src.APIType, src.CollectParam)
+	})
 }
 
 // Status 返回队列状态。
@@ -378,6 +388,7 @@ func (h *AdminCollect) SaveSource(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
+	h.typesCache.invalidate(id)
 	transport.OK(w, map[string]int{"id": id})
 }
 
@@ -387,6 +398,7 @@ func (h *AdminCollect) DeleteSource(w http.ResponseWriter, r *http.Request, id i
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
+	h.typesCache.invalidate(id)
 	transport.OKMsg(w, "已删除", nil)
 }
 

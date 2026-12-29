@@ -94,7 +94,7 @@ export function ResourceToolbar({
           导出 CSV
         </a>
       ) : null}
-      {cfg.readonly ? null : (
+      {cfg.readonly || cfg.noCreate ? null : (
         <button type="button" className="btn btn-primary" onClick={onNew}>
           新增
         </button>

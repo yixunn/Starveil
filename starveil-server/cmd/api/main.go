@@ -288,7 +288,7 @@ func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, a *a
 		transport.Recover(logger),
 		transport.SecurityHeaders,
 		transport.BodyLimit(cfg.MaxBodyBytes, uploadPaths()...),
-		transport.Timeout(cfg.RequestTimeout, "/api/v1.assistant/chat", transport.AdminAPIPrefix(cfg.AdminBase)+"assistant/chat"),
+		transport.Timeout(cfg.RequestTimeout, "/api/v1.assistant/chat", transport.AdminAPIPrefix(cfg.AdminBase)+"assistant/chat", "/play-stream", "/api/v1.vod/trailerStream"),
 		// 客户端接口强制 HMAC-SHA256 签名门（同源 Web 与外部回调白名单放行）
 		transport.NewSignatureGate(cfg.APISignatureSecret).Middleware,
 		// 频控门在最内层：先过限流、超时、体积与签名，再判断能否放行到 handler
@@ -319,6 +319,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	var accounts *handlers.Account
 	var webPlay http.Handler
 	var webSEO http.Handler
+	var streamProxy http.Handler
 	var onContentChange func()
 	var paySvc *service.PaymentService
 	if a.db != nil {
@@ -331,6 +332,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		})
 		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, uploadStore, cfg.AdminBase, cfg.RedisAddr)
 		accounts, webPlay, webSEO = cw.accounts, cw.webPlay, cw.webSEO
+		streamProxy = newStreamProxy(logger, a.db, cfg.StreamProxyHosts)
 		// 后台改分类 / 改片库（上下架、硬删除）后，前台的分类、列表、榜单缓存一起失效：
 		// 三份缓存 TTL 不同（分类 5min、列表 20s、榜单 60s），只清其中一份就会
 		// 出现"后台删了、首页还有"的窗口。
@@ -355,6 +357,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		Logger: logger, Dispatcher: dispatcher, Ready: ready,
 		Admin: adminHandler, AdminPrefix: transport.AdminAPIPrefix(cfg.AdminBase),
 		Owner: accountOwner(accounts), UploadStore: uploadStore, WebPlay: webPlay, SEO: webSEO,
+		StreamProxy: streamProxy,
 	})
 	return mux, limiter, nil
 }

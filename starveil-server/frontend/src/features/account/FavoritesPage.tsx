@@ -1,19 +1,29 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, Trash } from '@phosphor-icons/react';
 import { useSession } from '@/shared/api/auth';
+import { ApiError } from '@/shared/api/client';
 import type { Favorite } from '@/shared/api/types';
 import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Pagination } from '@/shared/ui/Pagination';
+import { firstGlyph } from '@/shared/lib/format';
 import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { fetchFavorites, removeFavorites } from './api';
 
 const PAGE_SIZE = 24;
 
-function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void }) {
+function FavoriteCard({
+  item,
+  onRemove,
+  removing,
+}: {
+  item: Favorite;
+  onRemove: () => void;
+  removing: boolean;
+}) {
   const { imgRef, showImage, onError, onLoad } = useCoverImage(item.poster);
   const linkState = { poster: item.poster, name: item.title };
   return (
@@ -38,7 +48,7 @@ function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void
             />
           ) : (
             <div className="grid size-full place-items-center bg-[linear-gradient(155deg,var(--color-overlay),var(--color-sunken))] font-display text-hero text-primary/10">
-              {item.title.slice(0, 1)}
+              {firstGlyph(item.title)}
             </div>
           )}
           <div className="absolute inset-0 bg-canvas/0 transition-colors group-hover:bg-canvas/18" />
@@ -47,8 +57,9 @@ function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void
       <button
         type="button"
         onClick={onRemove}
+        disabled={removing}
         aria-label={`取消收藏 ${item.title}`}
-        className="absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-pill bg-scrim text-onimage opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus:opacity-100"
+        className="absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-pill bg-scrim text-onimage opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus:opacity-100 disabled:opacity-100"
       >
         <Trash className="size-3.5" aria-hidden />
       </button>
@@ -69,6 +80,7 @@ function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void
 
 export function FavoritesPage() {
   const [page, setPage] = useState(1);
+  const [removeError, setRemoveError] = useState('');
   const queryClient = useQueryClient();
   const session = useSession();
   const query = useQuery({
@@ -80,10 +92,18 @@ export function FavoritesPage() {
   });
   const remove = useMutation({
     mutationFn: (ids: number[]) => removeFavorites(ids),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['account', 'favorites'] }),
+    onSuccess: () => {
+      setRemoveError('');
+      void queryClient.invalidateQueries({ queryKey: ['account', 'favorites'] });
+    },
+    onError: (err) => setRemoveError(err instanceof ApiError ? err.message : '取消收藏失败，请稍后重试'),
   });
 
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / PAGE_SIZE));
+
+  useEffect(() => {
+    if (query.data && page > totalPages) setPage(totalPages);
+  }, [query.data, page, totalPages]);
 
   return (
     <AuthGate title="登录后查看收藏" hint="收藏跟账号绑定，换设备也能找到。">
@@ -109,6 +129,11 @@ export function FavoritesPage() {
           />
 
           <div className="mt-10">
+            {removeError ? (
+              <p role="alert" className="mb-5 rounded-control bg-danger/10 px-3.5 py-2.5 text-kicker text-danger">
+                {removeError}
+              </p>
+            ) : null}
             {query.isError ? (
               <ErrorState message="收藏加载失败" onRetry={() => void query.refetch()} />
             ) : null}
@@ -120,7 +145,15 @@ export function FavoritesPage() {
               <>
                 <div className="grid grid-cols-2 gap-x-gutter gap-y-9 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
                   {query.data.list.map((item) => (
-                    <FavoriteCard key={item.vod_id} item={item} onRemove={() => remove.mutate([item.vod_id])} />
+                    <FavoriteCard
+                      key={item.vod_id}
+                      item={item}
+                      removing={remove.isPending}
+                      onRemove={() => {
+                        setRemoveError('');
+                        remove.mutate([item.vod_id]);
+                      }}
+                    />
                   ))}
                 </div>
                 <Pagination page={page} totalPages={totalPages} onChange={setPage} />

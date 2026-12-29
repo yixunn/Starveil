@@ -50,9 +50,10 @@ type Membership struct {
 	GroupID   int
 	Months    int
 	Days      int
-	// KeepGroup 为真时只在账号还没有组（group_id = 0）时才写组：
-	// 卡密核销的老口径是"已经在组里的账号不降级也不换组，续费只延长时间"，
-	// 无条件覆盖会把 VIP 用户塞回普通组。
+	// KeepGroup 为真时保留账号当前已生效的付费组（续费不降级、不换组）；
+	// 但账号还在普通默认组 / 游客组 / 未分组，或者到期已过期时，必须改成目标组：
+	// 注册用户天然带默认组的 group_id，只认 group_id = 0 的话，普通用户核销会员卡
+	// 永远不会进 VIP 组（到期时间有了、权限位却还是普通组的）。
 	KeepGroup bool
 }
 
@@ -369,8 +370,15 @@ const grantBaseSQL = "SELECT GREATEST(COALESCE(expires_at, ?), ?) FROM account W
 // Go 侧按进程时区加天），所以加法只在 addDays 里做一次，这里只负责写。
 const grantMembershipSQL = "UPDATE account SET expires_at = ?, group_id = ? WHERE id = ?"
 
-// grantMembershipKeepGroupSQL 是"不动已有组"的版本，给卡密核销用（见 Membership.KeepGroup）。
-const grantMembershipKeepGroupSQL = "UPDATE account SET expires_at = ?, group_id = IF(group_id = 0, ?, group_id) WHERE id = ?"
+// grantMembershipKeepGroupSQL 是"保留已生效付费组"的版本，给卡密核销用（见 Membership.KeepGroup）。
+//
+// group_id 的 CASE 必须先于 expires_at 赋值：MySQL 单表 UPDATE 的赋值从左到右生效，
+// 把 expires_at 写前面会让条件读到刚写好的新到期时间，过期判断恒为假。
+// 普通注册用户的 group_id 是默认组而不是 0，所以除了 0 还要排除默认组 / 游客组。
+const grantMembershipKeepGroupSQL = "UPDATE account SET group_id = CASE" +
+	" WHEN group_id = 0 OR expires_at IS NULL OR expires_at <= ?" +
+	" OR group_id IN (SELECT id FROM account_group WHERE is_default = 1 OR guest_default = 1)" +
+	" THEN ? ELSE group_id END, expires_at = ? WHERE id = ?"
 
 // membershipDays 决定这次发放多少天。
 //
@@ -405,12 +413,14 @@ func grantWindowTx(
 		return from, to, fmt.Errorf("mysql: 读取会员起算点失败: %w", err)
 	}
 	to = addDays(from, membershipDays(m))
-	sqlText := grantMembershipSQL
+	var execErr error
 	if m.KeepGroup {
-		sqlText = grantMembershipKeepGroupSQL
+		_, execErr = tx.ExecContext(ctx, grantMembershipKeepGroupSQL, now, m.GroupID, to, m.AccountID)
+	} else {
+		_, execErr = tx.ExecContext(ctx, grantMembershipSQL, to, m.GroupID, m.AccountID)
 	}
-	if _, err := tx.ExecContext(ctx, sqlText, to, m.GroupID, m.AccountID); err != nil {
-		return from, to, fmt.Errorf("mysql: 发放会员失败: %w", err)
+	if execErr != nil {
+		return from, to, fmt.Errorf("mysql: 发放会员失败: %w", execErr)
 	}
 	return from, to, nil
 }

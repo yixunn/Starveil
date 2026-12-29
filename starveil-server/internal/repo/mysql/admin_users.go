@@ -99,6 +99,19 @@ func (s *AdminAuthStore) SetAdminStatus(ctx context.Context, id int, status stri
 	return tx.Commit()
 }
 
+// AdminUserStatus 返回指定管理员的启用状态；账号不存在返回 ErrNotFound。
+func (s *AdminAuthStore) AdminUserStatus(ctx context.Context, id int) (string, error) {
+	var status string
+	err := s.db.db.QueryRowContext(ctx, "SELECT status FROM admin_user WHERE id = ?", id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("mysql: 查询管理员状态失败: %w", err)
+	}
+	return status, nil
+}
+
 // CountAdminUsers 返回管理员数量（避免把最后一个管理员停用/删掉）。
 func (s *AdminAuthStore) CountAdminUsers(ctx context.Context) (int, error) {
 	var n int

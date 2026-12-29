@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -141,7 +142,11 @@ func (s *AdminManageService) SetOrderStatus(ctx context.Context, orderNo, status
 	default:
 		return false, invalidInput("service: 非法订单状态 %q", status)
 	}
-	return s.repo.AdminSetOrderStatus(ctx, orderNo, status, s.now())
+	applied, err := s.repo.AdminSetOrderStatus(ctx, orderNo, status, s.now())
+	if errors.Is(err, mysql.ErrNotFound) {
+		return false, invalidInput("订单不存在")
+	}
+	return applied, err
 }
 
 // ReviewWithdraw 审核提现。
@@ -227,6 +232,9 @@ func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID i
 		}
 	}
 	if err := s.repo.AdminUpdateUser(ctx, id, groupID, status, s.now()); err != nil {
+		if errors.Is(err, mysql.ErrNotFound) {
+			return invalidInput("用户不存在")
+		}
 		return fmt.Errorf("service: 更新用户失败: %w", err)
 	}
 	return nil

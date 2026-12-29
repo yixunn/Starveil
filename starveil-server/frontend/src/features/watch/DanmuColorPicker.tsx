@@ -89,7 +89,24 @@ export function DanmuColorPicker({ mode, color, onMode, onColor }: Props) {
   );
 }
 
+/**
+ * 归一化成后端要求的 6 位或 8 位十六进制颜色：三位缩写展开成六位，颜色函数转成十六进制。
+ * 主题令牌有时以缩写形式落地，直接发给 v1.danmu/add 会被判成参数错误。
+ */
+export function normalizeDanmuColor(raw: string): string {
+  const value = raw.trim().toLowerCase();
+  const short = /^#([0-9a-f]{3})$/.exec(value);
+  if (short) return '#' + (short[1] ?? '').replace(/./g, (ch) => ch + ch);
+  if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/.test(value)) return value;
+  const colorFn = /^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value);
+  if (colorFn) {
+    const channel = (n: string) => Math.min(255, Number(n)).toString(16).padStart(2, '0');
+    return '#' + colorFn.slice(1, 4).map(channel).join('');
+  }
+  return value;
+}
+
 /** 把 CSS token 解析成后端需要的 #RRGGBB。 */
 export function resolveDanmuColor(token: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  return normalizeDanmuColor(getComputedStyle(document.documentElement).getPropertyValue(token).trim());
 }

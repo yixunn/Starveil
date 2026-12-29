@@ -72,6 +72,8 @@ type xmlVideo struct {
 	Des      string `xml:"des"`
 	Last     string `xml:"last"`
 	DT       string `xml:"dt"`
+	// 片长：XML 出口通常没有这个节点，有则带上；缺失按不可得处理。
+	Duration string `xml:"duration"`
 	DL       xmlDL  `xml:"dl"`
 }
 
@@ -163,6 +165,7 @@ func xmlVideoToItem(v xmlVideo) SourceItem {
 		VodIsEnd:    endFlagFromState(v.State),
 		VodContent:  strings.TrimSpace(v.Des),
 		VodTime:     strings.TrimSpace(v.Last),
+		VodDuration: strings.TrimSpace(v.Duration),
 		VodPlayFrom: strings.Join(froms, "$$$"),
 		VodPlayURL:  strings.Join(urls, "$$$"),
 	}

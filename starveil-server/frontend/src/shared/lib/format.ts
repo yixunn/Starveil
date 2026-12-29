@@ -6,6 +6,11 @@ export function compactCount(value: number): string {
   return String(value);
 }
 
+/** 封面占位用的首字：按字素取，emoji 等代理对不会被切成半个字符。 */
+export function firstGlyph(raw: string): string {
+  return Array.from(raw.trim())[0] ?? '';
+}
+
 /** 详情链接由 Go 渲染；SPA 不注册 /vod/*，避免与 SSR 抢路由。 */
 export function vodHref(vodId: number): string {
   return `/detail/${vodId}`;

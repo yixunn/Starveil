@@ -48,7 +48,8 @@ func TestGrantMembershipSplitsIntoTwoSteps(t *testing.T) {
 		{"起算点取较大者", grantBaseSQL, "GREATEST(COALESCE(expires_at, ?), ?)"},
 		{"起算点必须加行锁", grantBaseSQL, "FOR UPDATE"},
 		{"到期时间写绝对值", grantMembershipSQL, "expires_at = ?"},
-		{"卡密不动已有组", grantMembershipKeepGroupSQL, "IF(group_id = 0, ?, group_id)"},
+		{"卡密保留已生效付费组", grantMembershipKeepGroupSQL, "ELSE group_id END"},
+		{"卡密遇到默认组/游客组时改归目标组", grantMembershipKeepGroupSQL, "is_default = 1 OR guest_default = 1"},
 	}
 	for _, c := range checks {
 		if !strings.Contains(c.sqlText, c.want) {
@@ -210,6 +211,22 @@ func TestClampReconcileLimit(t *testing.T) {
 	for _, c := range cases {
 		if got := clampReconcileLimit(c.in); got != c.want {
 			t.Fatalf("clampReconcileLimit(%d) = %d，期望 %d", c.in, got, c.want)
+		}
+	}
+}
+
+// TestAdminUpdateUserSQLGroupExpiry 锁住后台改组时的到期时间口径。
+//
+// 默认组与游客组的 id 也大于 0：只看 group_id > 0 会给普通用户补 30 天，
+// 而 IsVIP 只看「group_id > 0 且未过期」，普通用户立刻变成会员。
+func TestAdminUpdateUserSQLGroupExpiry(t *testing.T) {
+	for _, want := range []string{
+		"is_default = 1 OR guest_default = 1",
+		"THEN NULL",
+		"DATE_ADD(?, INTERVAL 30 DAY)",
+	} {
+		if !strings.Contains(adminUpdateUserSQL, want) {
+			t.Fatalf("后台改用户 SQL 缺少 %q:\n%s", want, adminUpdateUserSQL)
 		}
 	}
 }

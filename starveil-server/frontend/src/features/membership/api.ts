@@ -32,10 +32,16 @@ export const redeemCard = (raw: string) => {
   return api.post<BuyCardResult>('v1.user/buy', { card_no: cardNo, card_pwd: cardPwd });
 };
 
-/** 后端只认组 "3" 的 VIP 价目表；没有时退回第一个有套餐的组。 */
+/**
+ * 后端只认组 "3" 的 VIP 价目表；没有时退回第一个有套餐的组。
+ *
+ * 注意 VIP 组本身通常存在但 plans 可能为空数组，所以不能只看组在不在，
+ * 要看它有没有套餐，否则运营把套餐挂到别的组时前端永远显示「暂无套餐」。
+ */
 export function vipPlans(catalog: MemberGroupCatalog | undefined): MemberPlan[] {
   if (!catalog) return [];
+  const vipPlans = catalog.list['3']?.plans ?? [];
+  if (vipPlans.length > 0) return vipPlans;
   const groups: MemberGroup[] = Object.values(catalog.list);
-  const vip = catalog.list['3'] ?? groups.find((group) => (group.plans?.length ?? 0) > 0);
-  return vip?.plans ?? [];
+  return groups.find((group) => (group.plans?.length ?? 0) > 0)?.plans ?? [];
 }

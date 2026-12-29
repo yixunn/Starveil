@@ -91,6 +91,10 @@ type Config struct {
 	// 生产必填（>= 16 位），运行时无条件强校验（同源 Web 浏览器请求与少量外部回调除外）。
 	APISignatureSecret string
 
+	// StreamProxyHosts 是 Web 同源流代理额外放行的来源域名（逗号分隔）。
+	// 常规来源域名由片库 vod_episode 动态加载，这里只用于临时增补。
+	StreamProxyHosts []string
+
 	// parseErrs 收集环境变量解析失败（例如 READ_TIMEOUT=30 漏了单位）。
 	// 由 Load 填入、Validate 一并报出：解析失败不静默回落默认值，
 	// 否则线上行为与 .env 里写的不是一回事。
@@ -115,6 +119,7 @@ func Load() (Config, error) {
 		GeoIPDBPath:        getenv("GEOIP_XDB", "data/ip2region.xdb"),
 		Storage:            loadStorageConfig(&parseErrs),
 		APISignatureSecret: os.Getenv("API_SIGNATURE_SECRET"),
+		StreamProxyHosts:   splitHostList(os.Getenv("STREAM_PROXY_HOSTS")),
 		LogLevel:           getenv("LOG_LEVEL", "info"),
 		AdminPassword:      getenv("ADMIN_PASSWORD", ""),
 		AdminUsername:      getenv("ADMIN_USERNAME", "admin"),
@@ -325,4 +330,15 @@ func (c Config) checkAdminBase() string {
 		}
 	}
 	return ""
+}
+
+// splitHostList 把逗号分隔的域名列表拆成切片并去掉空项。
+func splitHostList(raw string) []string {
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }

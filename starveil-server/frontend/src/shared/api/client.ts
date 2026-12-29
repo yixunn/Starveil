@@ -45,6 +45,9 @@ export type QueryParams = Record<string, Primitive>;
 
 const GET_KEYTIME_BUCKET_SEC = 60;
 
+/** 单次请求超时：网络卡死时让查询落到错误态并给出可重试提示，而不是永远转圈。 */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 function signatureQuery(bucketSeconds = 1): URLSearchParams {
   const params = new URLSearchParams();
   // 同源 Web 请求由服务端 SignatureGate 按 Origin/Referer/Sec-Fetch-Site 校验放行，
@@ -88,11 +91,23 @@ async function requestEnvelope<T>(path: string, options: RequestOptions = {}): P
   const query = buildQuery(options.params, method === 'GET' ? GET_KEYTIME_BUCKET_SEC : 1);
   const url = `${API_BASE}${path}${query ? `?${query}` : ''}`;
   const headers: HeadersInit = { Accept: 'application/json' };
+  const controller = new AbortController();
+  const external = options.signal;
+  const abortFromExternal = () => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', abortFromExternal, { once: true });
+  }
+  let timedOut = false;
+  const timer = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
   const init: RequestInit = {
     method,
     headers,
     credentials: 'same-origin',
-    signal: options.signal,
+    signal: controller.signal,
     ...(options.keepalive ? { keepalive: true } : {}),
   };
 
@@ -107,18 +122,21 @@ async function requestEnvelope<T>(path: string, options: RequestOptions = {}): P
   }
 
   let response: Response;
-  try {
-    response = await fetch(url, init);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new NetworkError();
-  }
-
   let envelope: Envelope<T> | null = null;
   try {
-    envelope = (await response.json()) as Envelope<T>;
-  } catch {
-    envelope = null;
+    response = await fetch(url, init);
+    try {
+      envelope = (await response.json()) as Envelope<T>;
+    } catch {
+      envelope = null;
+    }
+  } catch (error) {
+    if (timedOut) throw new NetworkError('请求超时，请检查网络后重试');
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new NetworkError();
+  } finally {
+    globalThis.clearTimeout(timer);
+    external?.removeEventListener('abort', abortFromExternal);
   }
 
   if (response.status === 401) {

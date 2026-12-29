@@ -18,6 +18,7 @@ type AdminUsersRepo interface {
 	CreateAdminUser(ctx context.Context, username, passwordHash string) (int, error)
 	SetAdminPassword(ctx context.Context, id int, passwordHash string) error
 	SetAdminStatus(ctx context.Context, id int, status string) error
+	AdminUserStatus(ctx context.Context, id int) (string, error)
 	CountAdminUsers(ctx context.Context) (int, error)
 	DeleteAdminUser(ctx context.Context, id int) error
 	SessionAdminID(ctx context.Context, tokenHash string) (int, error)
@@ -107,7 +108,11 @@ func (s *AdminUsersService) SetStatus(ctx context.Context, tokenHash string, id 
 		return fmt.Errorf("状态只能是 active 或 disabled")
 	}
 	if status != "active" {
-		if reason := s.disableReason(ctx, tokenHash, id); reason != "" {
+		current, err := s.repo.AdminUserStatus(ctx, id)
+		if err != nil {
+			return errors.New("账号不存在")
+		}
+		if reason := s.disableReason(ctx, tokenHash, id, current); reason != "" {
 			return errors.New(reason)
 		}
 	}
@@ -125,7 +130,11 @@ func (s *AdminUsersService) Delete(ctx context.Context, tokenHash string, id int
 	if id <= 0 {
 		return fmt.Errorf("非法账号 id")
 	}
-	if reason := s.disableReason(ctx, tokenHash, id); reason != "" {
+	current, err := s.repo.AdminUserStatus(ctx, id)
+	if err != nil {
+		return fmt.Errorf("账号不存在或删除失败")
+	}
+	if reason := s.disableReason(ctx, tokenHash, id, current); reason != "" {
 		return errors.New(reason)
 	}
 	if err := s.repo.DeleteAdminUser(ctx, id); err != nil {
@@ -141,10 +150,14 @@ func (s *AdminUsersService) Delete(ctx context.Context, tokenHash string, id int
 //
 // 两条约束：不能动当前登录的账号（否则自己把自己踢下线），
 // 也不能把最后一个启用中的管理员停掉（否则没人能再进后台）。
-func (s *AdminUsersService) disableReason(ctx context.Context, tokenHash string, targetID int) string {
+func (s *AdminUsersService) disableReason(ctx context.Context, tokenHash string, targetID int, targetStatus string) string {
 	self, err := s.repo.SessionAdminID(ctx, tokenHash)
 	if err == nil && self == targetID {
 		return "不能删除或停用当前登录的账号"
+	}
+	// 停用一个本就不启用的账号不会减少启用中的管理员数量，不该被最后一人保护拦住。
+	if targetStatus != "active" {
+		return ""
 	}
 	n, err := s.repo.CountAdminUsers(ctx)
 	if err != nil {

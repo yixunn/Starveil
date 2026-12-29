@@ -189,3 +189,19 @@ func idsOf(items []vod.Item) []int {
 	}
 	return out
 }
+
+// TestSpotlightEmptyBlockFallsBackToAuto 后台留着空壳区块（没选片）时应回落自动切片，
+// 否则种子里的 featured/hot/guess 空区块会把首页三排永远挡成空数组。
+func TestSpotlightEmptyBlockFallsBackToAuto(t *testing.T) {
+	repo := newAutoRepo()
+	repo.blocks = []home.Block{{ID: 3, Title: ""}}
+	svc := NewHomeService(repo)
+
+	sp, err := svc.Spotlight(context.Background(), home.SlotHot, 0)
+	if err != nil {
+		t.Fatalf("不应报错: %v", err)
+	}
+	if sp.Title != "热度榜" || len(sp.Vods) != 9 {
+		t.Fatalf("空区块应回落自动切片，实际 title=%q n=%d", sp.Title, len(sp.Vods))
+	}
+}

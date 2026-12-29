@@ -18,6 +18,7 @@ type fakePlayerAdminRepo struct {
 	AdminCatalogRepo
 	saved     []mysql.PlayerAdminRow
 	deleteErr error
+	deleted   []int
 }
 
 func (f *fakePlayerAdminRepo) AdminSavePlayer(
@@ -25,6 +26,11 @@ func (f *fakePlayerAdminRepo) AdminSavePlayer(
 ) (int, error) {
 	f.saved = append(f.saved, p)
 	return 7, nil
+}
+
+func (f *fakePlayerAdminRepo) AdminDeletePlayer(_ context.Context, id int) error {
+	f.deleted = append(f.deleted, id)
+	return f.deleteErr
 }
 
 func (f *fakePlayerAdminRepo) AdminDeleteGroup(_ context.Context, _ int) error {
@@ -114,6 +120,40 @@ func TestSavePlayerNeedsURLOnlyWhenParsing(t *testing.T) {
 	plan.NeedParse = 1
 	if _, err := svc.SavePlayer(context.Background(), plan); err == nil {
 		t.Fatal("选了需要解析却没填地址，应当被拒绝")
+	}
+}
+
+// TestDeletePlayerRejectsInvalidIDAndCallsRepo：非法 id 必须挡在仓库之前，
+// 合法 id 要真的落到仓库；后端路由补上 DELETE 后，线上删除就靠这条链路。
+func TestDeletePlayerRejectsInvalidIDAndCallsRepo(t *testing.T) {
+	repo := &fakePlayerAdminRepo{}
+	svc := NewAdminCatalogService(repo)
+
+	for _, id := range []int{0, -3} {
+		if err := svc.DeletePlayer(context.Background(), id); err == nil {
+			t.Fatalf("id=%d 应当被拒绝", id)
+		}
+	}
+	if len(repo.deleted) != 0 {
+		t.Fatalf("非法 id 不该调用仓库，实际 %v", repo.deleted)
+	}
+
+	if err := svc.DeletePlayer(context.Background(), 21); err != nil {
+		t.Fatalf("合法 id 删除失败: %v", err)
+	}
+	if len(repo.deleted) != 1 || repo.deleted[0] != 21 {
+		t.Fatalf("应当删除 id=21，实际 %v", repo.deleted)
+	}
+}
+
+// TestDeletePlayerWrapsRepoError：仓库报错要原样带回原因，前端才能看到可读提示。
+func TestDeletePlayerWrapsRepoError(t *testing.T) {
+	repo := &fakePlayerAdminRepo{deleteErr: errors.New("mysql: 连接超时")}
+	svc := NewAdminCatalogService(repo)
+
+	err := svc.DeletePlayer(context.Background(), 3)
+	if err == nil || !strings.Contains(err.Error(), "mysql: 连接超时") {
+		t.Fatalf("应当保留仓库错误原因，实际 %v", err)
 	}
 }
 

@@ -307,6 +307,8 @@ type ConvertedVod struct {
 	Blurb           string
 	IsFinished      bool
 	Score           float64
+	// DurationSeconds 是源站 vod_duration 换算成秒后的片长；0 表示源站未给。
+	DurationSeconds int
 	Content         string
 	Hits            int
 	SourceUpdatedAt time.Time
@@ -349,6 +351,7 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 		Blurb:           clip(item.VodBlurb, maxBlurb),
 		IsFinished:      item.VodIsEnd != 0,
 		Score:           score,
+		DurationSeconds: parseDurationSeconds(item.VodDuration),
 		Content:         item.VodContent,
 		Hits:            int(item.VodHits),
 		SourceUpdatedAt: macTime(item.VodTime),

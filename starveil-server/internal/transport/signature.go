@@ -156,6 +156,10 @@ func isSameOriginBrowser(r *http.Request) bool {
 	return hasSignal
 }
 
+// IsSameOriginBrowser 报告请求是否来自同源 Web 页面（与接口签名门的放行口径一致）。
+// 供流代理改写等场景复用：原生 App 不带这些浏览器信号。
+func IsSameOriginBrowser(r *http.Request) bool { return isSameOriginBrowser(r) }
+
 func isSameOriginURL(rawURL, reqHost, wantScheme string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme == "" || u.Host == "" || u.User != nil {

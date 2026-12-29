@@ -11,9 +11,10 @@ import (
 )
 
 type countingVodReader struct {
-	catCalls   atomic.Int32
-	listCalls  atomic.Int32
-	facetCalls atomic.Int32
+	catCalls    atomic.Int32
+	listCalls   atomic.Int32
+	facetCalls  atomic.Int32
+	detailCalls atomic.Int32
 }
 
 func (r *countingVodReader) List(_ context.Context, _ vod.Filter) ([]vod.Item, int, error) {
@@ -22,7 +23,12 @@ func (r *countingVodReader) List(_ context.Context, _ vod.Filter) ([]vod.Item, i
 }
 
 func (r *countingVodReader) Detail(_ context.Context, _ int, _ int) (vod.Detail, error) {
-	return vod.Detail{}, nil
+	r.detailCalls.Add(1)
+	return vod.Detail{
+		Item:    vod.Item{ID: 1, Name: "片子"},
+		Related: []vod.Item{{ID: 2, Name: "相关"}},
+		Sources: []vod.Source{{Index: 1, From: "line", Episodes: []vod.Episode{{Number: 1, URL: "https://cdn/a.m3u8"}}}},
+	}, nil
 }
 
 func (r *countingVodReader) Categories(_ context.Context) ([]vod.Category, error) {
@@ -78,6 +84,42 @@ func TestVodServiceCachesBrowseButSkipsKeywordSearch(t *testing.T) {
 	_, _ = svc.List(context.Background(), search)
 	if got := repo.listCalls.Load(); got != 3 {
 		t.Fatalf("关键词搜索不应走浏览缓存: listCalls=%d, want 3", got)
+	}
+}
+
+func TestVodServiceCachesDetailAndIsolatesCallerMutation(t *testing.T) {
+	repo := &countingVodReader{}
+	svc := NewVodService(repo)
+
+	first, err := svc.Detail(context.Background(), 1, 20)
+	if err != nil {
+		t.Fatalf("首次详情失败: %v", err)
+	}
+	// 模拟 handler 付费墙就地改写：不应污染缓存里的共享切片。
+	first.Sources[0].Episodes[0].URL = ""
+	first.Sources[0].Episodes[0].Locked = true
+	first.Related[0].Name = "被改"
+
+	second, err := svc.Detail(context.Background(), 1, 20)
+	if err != nil {
+		t.Fatalf("二次详情失败: %v", err)
+	}
+	if got := repo.detailCalls.Load(); got != 1 {
+		t.Fatalf("命中缓存不应重查仓库: detailCalls=%d, want 1", got)
+	}
+	if second.Sources[0].Episodes[0].URL != "https://cdn/a.m3u8" || second.Sources[0].Episodes[0].Locked {
+		t.Fatalf("缓存结果被调用方改写污染: %+v", second.Sources[0].Episodes[0])
+	}
+	if second.Related[0].Name != "相关" {
+		t.Fatalf("相关推荐切片被调用方改写污染: %+v", second.Related[0])
+	}
+
+	svc.InvalidateCategories()
+	if _, err := svc.Detail(context.Background(), 1, 20); err != nil {
+		t.Fatalf("失效后详情失败: %v", err)
+	}
+	if got := repo.detailCalls.Load(); got != 2 {
+		t.Fatalf("失效后必须重查仓库: detailCalls=%d, want 2", got)
 	}
 }
 

@@ -48,6 +48,8 @@ type Deps struct {
 	WebPlay http.Handler
 	// SEO 提供 /robots.txt、/sitemap.xml 与 /vod/{id} 的服务端渲染页。
 	SEO http.Handler
+	// StreamProxy 是 Web 同源播放流代理（/play-stream）；nil 表示不挂载。
+	StreamProxy http.Handler
 }
 
 // NewRouter 组装 mux：健康检查 + API 分发 + 上传文件。
@@ -108,6 +110,11 @@ func NewRouter(deps Deps) *http.ServeMux {
 		mux.Handle("GET /robots.txt", deps.SEO)
 		mux.Handle("GET /sitemap.xml", deps.SEO)
 		mux.Handle("GET /vod/{vod}", deps.SEO)
+	}
+
+	if deps.StreamProxy != nil {
+		// 同源流代理：路径固定 /play-stream?u=...（见 internal/web/streamproxy）。
+		mux.Handle("/play-stream", deps.StreamProxy)
 	}
 
 	if deps.WebPlay != nil {

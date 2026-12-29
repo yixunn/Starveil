@@ -6,6 +6,7 @@ import type { Topic } from '@/shared/api/types';
 import { ErrorState, EmptyState, PosterGridSkeleton } from '@/shared/ui/States';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { fetchTopics } from '@/shared/api/community';
+import { firstGlyph } from '@/shared/lib/format';
 import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 
 function TopicCard({ topic, priority }: { topic: Topic; priority: boolean }) {
@@ -26,7 +27,7 @@ function TopicCard({ topic, priority }: { topic: Topic; priority: boolean }) {
           />
         ) : (
           <div className="grid size-full place-items-center bg-[radial-gradient(circle_at_70%_20%,var(--color-accent-soft),transparent_58%),linear-gradient(140deg,var(--color-raised),var(--color-cinema))]">
-            <span className="text-title font-semibold text-onimage/30">{topic.topic_name.slice(0, 1)}</span>
+            <span className="text-title font-semibold text-onimage/30">{firstGlyph(topic.topic_name)}</span>
           </div>
         )}
         <span className="absolute inset-0 bg-canvas/0 transition-colors group-hover:bg-canvas/20" />

@@ -142,7 +142,12 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'blurb', label: '简介', type: 'textarea' },
       { key: 'sort', label: '排序', type: 'number' },
       STATUS,
-      { key: 'vod_ids', label: '影片 id（逗号分隔）' },
+      {
+        key: 'vod_ids',
+        label: '影片 id（逗号分隔）',
+        type: 'ids',
+        hint: '按顺序展示的影片 id，用逗号或空格分隔；后端存为 int 数组。',
+      },
     ],
   },
   live: {
@@ -358,6 +363,9 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     idKey: 'id',
     paged: true,
     detailPath: 'users/detail',
+    // 后端只有「改会员组/状态」一条更新接口，没有新建与删除用户
+    noCreate: true,
+    noDelete: true,
     columns: [
       { key: 'id', label: 'ID' },
       { key: 'username', label: '用户名' },

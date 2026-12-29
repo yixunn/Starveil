@@ -29,6 +29,16 @@ func (r *AdminOpsRepo) ListLiveGroups(ctx context.Context) ([]LiveGroupRow, erro
 	return out, rows.Err()
 }
 
+// LiveGroupExists 判断直播分组是否存在。
+func (r *AdminOpsRepo) LiveGroupExists(ctx context.Context, id int) (bool, error) {
+	var ok bool
+	if err := r.db.db.QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM live_group WHERE id = ?)", id).Scan(&ok); err != nil {
+		return false, fmt.Errorf("mysql: 查询直播分组失败: %w", err)
+	}
+	return ok, nil
+}
+
 // SaveLiveGroup 新增或更新分组。
 func (r *AdminOpsRepo) SaveLiveGroup(ctx context.Context, g LiveGroupRow) (int, error) {
 	if g.ID == 0 {

@@ -401,3 +401,30 @@ func scanItems(rows *sql.Rows) ([]vod.Item, error) {
 	}
 	return out, nil
 }
+
+// EpisodeHosts 返回剧集播放地址里出现过的全部主机名（去重）。
+//
+// 供 Web 同源流代理做来源白名单：只允许代理片库里真实出现过的来源域名，
+// 不信任请求方传来的任意 URL。后台源站变化会在下一次刷新自然生效。
+func (r *VodRepo) EpisodeHosts(ctx context.Context) ([]string, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT DISTINCT SUBSTRING_INDEX(SUBSTRING_INDEX(url, '/', 3), '/', -1)
+ FROM vod_episode WHERE url LIKE 'http://%' OR url LIKE 'https://%'`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询剧集来源域名失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make([]string, 0, 64)
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描剧集来源域名失败: %w", err)
+		}
+		if host = strings.TrimSpace(host); host != "" {
+			out = append(out, host)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历剧集来源域名失败: %w", err)
+	}
+	return out, nil
+}

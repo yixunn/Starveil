@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
@@ -31,7 +34,7 @@ type ClientContentRepo interface {
 	AddComment(ctx context.Context, vodID int, accountID int64, content, ip string, replyTo int64) (int64, error)
 	VoteComment(ctx context.Context, commentID, accountID int64, vote int) (mysql.CommentVoteResult, error)
 	ListGbook(ctx context.Context, limit int) ([]mysql.CommentItem, error)
-	AddGbook(ctx context.Context, accountID int64, content string) (int64, error)
+	AddGbook(ctx context.Context, accountID int64, content string, pending bool) (int64, error)
 	ListDanmaku(ctx context.Context, in mysql.DanmakuSend) ([]mysql.DanmakuItem, int, error)
 	AddDanmaku(ctx context.Context, in mysql.DanmakuSend) error
 
@@ -61,6 +64,7 @@ type rankBoardKey struct {
 type ClientContentService struct {
 	repo             ClientContentRepo
 	guard            *ContentGuard
+	sensitive        *SensitiveFilter
 	rankCatalogCache *ttlCache[rankCatalogKey, []mysql.RankGroupRow]
 	rankBoardCache   *ttlCache[rankBoardKey, []mysql.RankRow]
 }
@@ -68,14 +72,22 @@ type ClientContentService struct {
 // NewClientContentService 构造服务；guard 为 nil 时不限频（单测用）。
 func NewClientContentService(repo ClientContentRepo, guard *ContentGuard) *ClientContentService {
 	return &ClientContentService{
-		repo:  repo,
-		guard: guard,
+		repo:      repo,
+		guard:     guard,
+		sensitive: NewSensitiveFilter(nil),
 		rankCatalogCache: newBoundedTTLCache[rankCatalogKey, []mysql.RankGroupRow](
 			rankCacheTTL, rankQueryTimeout, rankCacheMax, time.Now,
 		),
 		rankBoardCache: newBoundedTTLCache[rankBoardKey, []mysql.RankRow](
 			rankCacheTTL, rankQueryTimeout, rankCacheMax, time.Now,
 		),
+	}
+}
+
+// SetSensitiveFilter 注入从环境/词表文件加载的过滤器（内置词表已在构造时兜底）。
+func (s *ClientContentService) SetSensitiveFilter(f *SensitiveFilter) {
+	if f != nil {
+		s.sensitive = f
 	}
 }
 
@@ -118,18 +130,57 @@ func (s *ClientContentService) Rank(ctx context.Context, categoryID, limit, page
 	return slices.Clone(list), nil
 }
 
+// 同一身份对同一部片的播放计数去重窗口：榜单要的是播放量，不是单机刷量。
+const (
+	playDedupeWindow = 10 * time.Minute
+	scopePlayDedupe  ratelimit.Scope = "play_dedupe"
+)
+
 // RecordPlay 记一次播放（榜单热度来源）。
 //
-// 只做参数校验：热度是"看得多"，没必要在服务端再按账号去重——排行榜要的是播放量，
-// 刷量由接口频控兜住；写失败也不该影响播放本身，调用方只记日志。
-func (s *ClientContentService) RecordPlay(ctx context.Context, vodID int) error {
+// 匿名接口没有登录态也能调：按账号（游客按 IP）做同片去重，避免单机循环调用刷榜。
+// 去重命中时静默跳过（写失败/被限频都不影响播放本身）。
+func (s *ClientContentService) RecordPlay(ctx context.Context, vodID int, accountID int64, ip string) error {
 	if vodID <= 0 {
 		return fmt.Errorf("service: vod_id 非法")
+	}
+	if s.playDeduplicated(ctx, vodID, accountID, ip) {
+		return nil
 	}
 	if err := s.repo.RecordPlay(ctx, vodID); err != nil {
 		return fmt.Errorf("service: 记录播放失败: %w", err)
 	}
 	return nil
+}
+
+// playDeduplicated 返回本次播放是否已计入（同身份同片窗口内只算一次）。
+func (s *ClientContentService) playDeduplicated(ctx context.Context, vodID int, accountID int64, ip string) bool {
+	if s.guard == nil || s.guard.lim == nil || !s.guard.lim.Ready() {
+		return false
+	}
+	who := "ip:" + strings.TrimSpace(ip)
+	if who == "ip:" {
+		who = "ip:unknown"
+	}
+	if accountID > 0 {
+		who = "user:" + strconv.FormatInt(accountID, 10)
+	}
+	rules := []ratelimit.Rule{{
+		Key: ratelimit.Key{
+			Scope:   scopePlayDedupe,
+			Subject: who + ":vod:" + strconv.Itoa(vodID),
+		},
+		Policy: ratelimit.Policy{Limit: 1, Window: playDedupeWindow},
+	}}
+	wait, err := s.guard.lim.Allow(ctx, rules...)
+	if err != nil {
+		return false
+	}
+	if wait > 0 {
+		return true
+	}
+	s.guard.lim.Count(ctx, rules...)
+	return false
 }
 
 // RankCatalog 返回按分类分组的榜单（vodPhbAll 的 list 部分）。
@@ -321,7 +372,11 @@ func (s *ClientContentService) Gbook(ctx context.Context, limit int) ([]mysql.Co
 	return s.repo.ListGbook(ctx, limit)
 }
 
-// AddGbook 写留言（写入即可见）。
+// AddGbook 写留言：普通内容写入即可见，命中敏感词则转待审。
+//
+// 留言板是唯一「先发后审」的互动内容，敏感词命中时降级为 pending 交后台审核；
+// 评论与弹幕本来就是待审，命中后自然停在审核队列里，不做额外拒绝——避免误伤
+// 正常用户，也避免给发帖者提供试探词表的报错 oracle。
 //
 // ip 只用于冷却的兜底维度：账号为 0 时按 IP 计。
 func (s *ClientContentService) AddGbook(ctx context.Context, accountID int64, content, ip string) (int64, error) {
@@ -332,7 +387,8 @@ func (s *ClientContentService) AddGbook(ctx context.Context, accountID int64, co
 	if err := s.guard.Cool(ctx, scopeCooldownGbook, accountID, ip); err != nil {
 		return 0, err
 	}
-	return s.repo.AddGbook(ctx, accountID, text)
+	pending := s.sensitive.Match(text)
+	return s.repo.AddGbook(ctx, accountID, text, pending)
 }
 
 // 弹幕的条数与长度口径：正文 200 字、缺省 200 条、上限 500 条。

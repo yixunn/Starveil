@@ -37,6 +37,16 @@ describe('vipPlans', () => {
     expect(vipPlans(undefined)).toEqual([]);
   });
 
+  it('falls back when VIP group exists but has no plans', () => {
+    const emptyVip: MemberGroupCatalog = {
+      list: {
+        '1': { ...catalog.list['1']!, plans: [{ plan_id: 5, title: '月卡', period: 'month', days: 30, price_yuan: 19, points_price: 0 }] },
+        '3': { ...catalog.list['3']!, plans: [] },
+      },
+    };
+    expect(vipPlans(emptyVip)[0]?.plan_id).toBe(5);
+  });
+
   it('handles null plans from Go nil slice without throwing', () => {
     const nullPlans: MemberGroupCatalog = {
       list: {

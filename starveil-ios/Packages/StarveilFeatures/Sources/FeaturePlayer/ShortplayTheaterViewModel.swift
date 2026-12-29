@@ -306,7 +306,7 @@ public extension ShortplayTheaterViewModel {
 
     func shareText() -> String {
         let name = detail?.name ?? activeTarget?.title ?? "短剧"
-        return "正在星幕追剧《\(name)》第 \(currentIndex + 1) 集"
+        return "正在 AVAFUN 追剧《\(name)》第 \(currentIndex + 1) 集"
     }
 
     func notifyToast(_ text: String) {

@@ -94,7 +94,8 @@ func (h *ClientContent) recordPlay(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "缺少 vod_id")
 		return
 	}
-	if err := h.svc.RecordPlay(r.Context(), vodID); err != nil {
+	accountID, _ := h.accounts.currentAccountOrZero(r)
+	if err := h.svc.RecordPlay(r.Context(), vodID, accountID, clientIP(r)); err != nil {
 		failInternal(w, r, "记录播放失败", err)
 		return
 	}

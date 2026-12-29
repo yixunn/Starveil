@@ -29,6 +29,7 @@ type AdminCatalogRepo interface {
 	AdminListPlans(ctx context.Context) ([]mysql.PlanAdminRow, error)
 	AdminSavePlan(ctx context.Context, p mysql.PlanAdminRow) (int, error)
 	AdminDeletePlan(ctx context.Context, id int) error
+	AdminGroupIsPublished(ctx context.Context, groupID int) (bool, error)
 
 	AdminListDanmaku(ctx context.Context, vodID, status, page, limit int) ([]mysql.DanmakuAdminRow, int, error)
 	AdminSetDanmakuStatus(ctx context.Context, id int64, status int) (int, error)
@@ -77,6 +78,15 @@ func (s *AdminCatalogService) SaveCategory(ctx context.Context, c mysql.Category
 	if strings.TrimSpace(c.Name) == "" {
 		return 0, fmt.Errorf("service: 分类名不能为空")
 	}
+	if len([]rune(c.Name)) > 64 {
+		return 0, fmt.Errorf("分类名不能超过 64 个字")
+	}
+	if c.ParentID < 0 {
+		return 0, fmt.Errorf("父分类不合法")
+	}
+	if err := s.validateCategoryParent(ctx, c); err != nil {
+		return 0, err
+	}
 	if err := validateCategoryExtend(c); err != nil {
 		return 0, err
 	}
@@ -89,6 +99,46 @@ func (s *AdminCatalogService) SaveCategory(ctx context.Context, c mysql.Category
 		s.onCategoryChange()
 	}
 	return id, nil
+}
+
+// validateCategoryParent 拦「父分类不存在 / 指向自己 / 形成环」。
+//
+// 分类是两级的自引用结构：后端树、C 端分类树都按 parent_id 递归展开，
+// 一旦存进自指或环，整棵分类树会变成空或无限递归。
+func (s *AdminCatalogService) validateCategoryParent(ctx context.Context, c mysql.CategoryRow) error {
+	if c.ParentID == 0 {
+		return nil
+	}
+	if c.ID > 0 && c.ParentID == c.ID {
+		return fmt.Errorf("不能把分类自己设为父分类")
+	}
+	all, err := s.CategoriesLite(ctx)
+	if err != nil || len(all) == 0 {
+		return nil
+	}
+	parentByID := make(map[int]int, len(all))
+	for _, row := range all {
+		parentByID[row.ID] = row.ParentID
+	}
+	if _, ok := parentByID[c.ParentID]; !ok {
+		return fmt.Errorf("父分类不存在")
+	}
+	seen := make(map[int]bool, 8)
+	for id := c.ParentID; id != 0; {
+		if c.ID > 0 && id == c.ID {
+			return fmt.Errorf("父分类不能是当前分类的下级分类")
+		}
+		if seen[id] {
+			return fmt.Errorf("分类层级存在循环")
+		}
+		seen[id] = true
+		next, ok := parentByID[id]
+		if !ok {
+			break
+		}
+		id = next
+	}
+	return nil
 }
 
 // DeleteCategory 删除分类；force 为真时连同分类下的影片与所有引用一起硬删。
@@ -119,6 +169,9 @@ func (s *AdminCatalogService) Groups(ctx context.Context) ([]mysql.GroupAdminRow
 func (s *AdminCatalogService) SaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error) {
 	if strings.TrimSpace(g.Name) == "" {
 		return 0, fmt.Errorf("会员组名不能为空")
+	}
+	if len([]rune(g.Name)) > 64 {
+		return 0, fmt.Errorf("会员组名不能超过 64 个字")
 	}
 	if err := validateStatus(g.Status); err != nil {
 		return 0, err
@@ -190,6 +243,9 @@ func (s *AdminCatalogService) SavePlayer(ctx context.Context, p mysql.PlayerAdmi
 	if p.Code == "" {
 		return 0, fmt.Errorf("播放器标识不能为空：它要和采集源的 vod_play_from 标签一致")
 	}
+	if len([]rune(p.Code)) > 32 {
+		return 0, fmt.Errorf("播放器标识不能超过 32 个字")
+	}
 	if p.NeedParse == 1 && p.ParseURL == "" && p.ParseJSONURL == "" {
 		return 0, fmt.Errorf("选了「需要解析」就要填解析地址（网页型或 JSON 型至少一个），否则这条线路播不出来")
 	}
@@ -250,6 +306,9 @@ func (s *AdminCatalogService) SavePlan(ctx context.Context, p mysql.PlanAdminRow
 	if p.GroupID <= 0 {
 		return 0, fmt.Errorf("要选一个「购买后归入会员组」，否则用户付费后没有归属")
 	}
+	if len([]rune(p.Title)) > 64 {
+		return 0, fmt.Errorf("套餐名不能超过 64 个字")
+	}
 	if p.PriceYuan <= 0 {
 		// 0 在客户端意味着「不展示这一档」，让它建不出来比建出来不显示更清楚
 		return 0, fmt.Errorf("售价必须大于 0（单位是元，支持两位小数）")
@@ -269,6 +328,13 @@ func (s *AdminCatalogService) SavePlan(ctx context.Context, p mysql.PlanAdminRow
 	}
 	if err := validateStatus(p.Status); err != nil {
 		return 0, err
+	}
+	ok, err := s.repo.AdminGroupIsPublished(ctx, p.GroupID)
+	if err != nil {
+		return 0, fmt.Errorf("service: 校验会员组失败: %w", err)
+	}
+	if !ok {
+		return 0, fmt.Errorf("购买后归入的会员组不存在或已下架，请先在会员组里上架")
 	}
 	id, err := s.repo.AdminSavePlan(ctx, p)
 	if err != nil {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
 // fakeUserAdminRepo 只实现改用户这条路径用到的方法。
@@ -117,4 +119,29 @@ func TestUpdateUserSurfacesGroupLookupError(t *testing.T) {
 	if len(repo.updated) != 0 {
 		t.Fatalf("查组失败时不能继续写库，实际写了 %v", repo.updated)
 	}
+}
+
+// TestUpdateUserReportsMissingAccount 更新不存在的用户必须回可读 400，而不是静默成功。
+func TestUpdateUserReportsMissingAccount(t *testing.T) {
+	repo := &fakeMissingUserRepo{}
+	svc := NewAdminManageService(repo)
+	err := svc.UpdateUser(context.Background(), 999999, 0, "active")
+	var bad InvalidInput
+	if !errors.As(err, &bad) {
+		t.Fatalf("应返回 InvalidInput，实际 %T %v", err, err)
+	}
+	if bad.Msg != "用户不存在" {
+		t.Fatalf("提示文案不对: %q", bad.Msg)
+	}
+}
+
+// fakeMissingUserRepo 模拟目标账号不存在的仓库。
+type fakeMissingUserRepo struct {
+	AdminManageRepo
+}
+
+func (f *fakeMissingUserRepo) AdminUpdateUser(
+	_ context.Context, _ int64, _ int, _ string, _ time.Time,
+) error {
+	return mysql.ErrNotFound
 }

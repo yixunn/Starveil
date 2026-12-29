@@ -80,7 +80,7 @@ export function useWatchDanmu({ vodId, sid, nid, loggedIn, redirect, active, get
 
   const submitDanmu = async (mode: 0 | 1 | 2, color: string) => {
     const text = danmuText.trim().slice(0, 200);
-    if (!text) return;
+    if (!text || send.isPending) return;
     if (!loggedIn) {
       setDanmuNotice('登录后才能发弹幕');
       return;
@@ -127,6 +127,7 @@ export function useWatchDanmu({ vodId, sid, nid, loggedIn, redirect, active, get
       applyDanmuConfig(DEFAULT_DANMU_CONFIG);
     },
     onText: setDanmuText,
+    sending: send.isPending,
     onSubmit: (mode: 0 | 1 | 2, color: string) => void submitDanmu(mode, color),
   };
 

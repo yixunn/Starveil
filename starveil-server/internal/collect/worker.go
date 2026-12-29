@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -119,6 +120,13 @@ func (w *Worker) Run(ctx context.Context) { //nolint:cyclop,gocognit // 消费�
 		}
 		func() {
 			defer track()
+			// 后台协程里的 panic 不会被 HTTP 的 Recover 兜住：不拦就会杀进程，
+			// 且在途心跳来不及收尾。把任务落成失败并保留断点，下一轮照常消费。
+			defer func() {
+				if v := recover(); v != nil {
+					w.log.Error("collect 任务 panic，已恢复", "panic", v, "stack", string(debug.Stack()))
+				}
+			}()
 			w.handle(taskCtx, raw)
 		}()
 		cancelTask()
@@ -381,6 +389,7 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) (bool, 
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
 		SubName: v.SubName, Class: v.Class, Lang: v.Lang, Actor: v.Actor,
 		Director: v.Director, Blurb: v.Blurb, IsFinished: v.IsFinished,
+		DurationSeconds: v.DurationSeconds,
 		PublishedAt: v.PublishedAt, SourceUpdatedAt: v.SourceUpdatedAt,
 		SourceSiteID: sourceID, SourceVodID: v.SourceVodID,
 	}, v.PlaySources)
