@@ -63,6 +63,9 @@ public struct UserScreen: View {
     @State private var renameError: String?
     @State private var isCheckingUpdate = false
     @State private var updateNotice: String?
+    @State private var diagCase: UserDiagnosticCase = .plain
+    @State private var diagLoading = false
+    @State private var diagMessage = ""
 
     private let repository: UserCenterRepository?
     private let sessionRepository: UserSessionRepository?
@@ -82,14 +85,214 @@ public struct UserScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 16) {
-            Text("我的")
-                .font(.title)
+        VStack(spacing: DesignSpacingToken.none) {
+            diagnosticHeader
+            diagContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            diagnosticPicker
+        }
+    }
+}
+
+private extension UserScreen {
+    private var diagnosticHeader: some View {
+        VStack(spacing: DesignSpacingToken.xxs) {
+            Text("当前: \(diagCase.title)")
+                .font(.headline)
+            if !diagMessage.isEmpty {
+                Text(diagMessage)
+                    .font(.caption)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, DesignSpacingToken.xs)
+    }
+
+    private var diagnosticPicker: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: DesignSpacingToken.xs), GridItem(.flexible())],
+                spacing: DesignSpacingToken.xs
+            ) {
+                ForEach(UserDiagnosticCase.allCases) { item in
+                    Button(item.title) {
+                        diagMessage = ""
+                        diagCase = item
+                    }
+                    .font(.caption)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, DesignSpacingToken.xs)
+                    .background(
+                        item == diagCase ? theme.primary.opacity(0.25) : theme.chipBackground,
+                        in: Capsule()
+                    )
+                }
+            }
+            .padding(.horizontal, DesignSpacingToken.md)
+            .padding(.bottom, DesignSpacingToken.sm)
+        }
+        .frame(maxHeight: 190)
+    }
+
+    @ViewBuilder
+    private var diagContent: some View {
+        switch diagCase {
+        case .plain, .brandPage, .header, .navigation:
+            diagnosticModifierProbe
+        case .presentation:
+            diagnosticPresentationProbe
+        case .loading:
+            diagnosticLoadingProbe
+        case .hero, .banner, .tiles, .rows, .full:
+            diagnosticComponentProbe
+        }
+    }
+
+    @ViewBuilder
+    private var diagnosticModifierProbe: some View {
+        switch diagCase {
+        case .brandPage:
+            diagnosticTapProbe.brandPage()
+        case .header:
+            diagnosticTapProbe.starveilPageHeader("个人中心", revealsTitleOnScroll: true)
+        case .navigation:
+            diagnosticTapProbe.navigationDestination(for: UserRoute.self) { _ in
+                Text("最小占位目标")
+            }
+        default:
+            diagnosticTapProbe
+        }
+    }
+
+    @ViewBuilder
+    private var diagnosticComponentProbe: some View {
+        switch diagCase {
+        case .hero:
+            UserProfileHero(
+                detail: nil,
+                canLogin: true,
+                onTapLogin: { diagMessage = "hero login tap" },
+                onTapRename: { diagMessage = "hero rename tap" }
+            )
+        case .banner:
+            UserProBanner(detail: nil, onOpenPay: { diagMessage = "banner tap" })
+                .padding(.horizontal, DesignSpacingToken.lg)
+        case .tiles:
+            UserPrimaryTilesGrid(points: 0, historyCount: 0)
+                .padding(.horizontal, DesignSpacingToken.lg)
+        case .rows:
+            UserGroupedRowsCard(
+                viewDuration: "0分钟",
+                versionLabel: currentVersionLabel,
+                isCheckingUpdate: false,
+                agreementURL: nil,
+                privacyURL: nil,
+                onCheckUpdate: { diagMessage = "rows update tap" }
+            )
+            .padding(.horizontal, DesignSpacingToken.lg)
+        default:
+            fullDashboardContent
+        }
+    }
+
+    private var diagnosticTapProbe: some View {
+        VStack(spacing: DesignSpacingToken.sm) {
+            Text("诊断项: \(diagCase.title)")
             Button("测试点击") {
-                print("UserScreen test tap")
+                diagMessage = "tap ok: \(diagCase.title)"
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var diagnosticPresentationProbe: some View {
+        VStack(spacing: DesignSpacingToken.sm) {
+            Text("presentation 修饰符")
+            Button("打开 sheet") { showAuthSheet = true }
+            Button("触发改名 alert") { showRenameAlert = true }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $showAuthSheet) {
+            if let repository {
+                UserAuthSheet(repository: repository, authPolicy: featureConfig.authPolicy) { signedIn in
+                    detail = signedIn
+                }
+            } else {
+                Text("无 repository")
+            }
+        }
+        .alert("修改昵称", isPresented: $showRenameAlert) {
+            TextField("新昵称", text: $nickDraft)
+            Button("保存") { Task { await saveNickName() } }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) { Task { await performLogout() } }
+            Button("取消", role: .cancel) {}
+        }
+        .alert("修改昵称失败", isPresented: Binding(
+            get: { renameError != nil },
+            set: { if !$0 { renameError = nil } }
+        )) {
+            Button("好", role: .cancel) { renameError = nil }
+        } message: {
+            Text(renameError ?? "")
+        }
+    }
+
+    private var diagnosticLoadingProbe: some View {
+        VStack(spacing: DesignSpacingToken.sm) {
+            Text(diagLoading ? "加载中..." : "加载结束")
+            Text("detail: \(detail == nil ? "nil" : "ok")  history: \(history.count)")
+            Button("重新加载") { Task { await runDiagnosticLoad() } }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task { await runDiagnosticLoad() }
+    }
+
+    private var fullDashboardContent: some View {
+        dashboardScrollContent
+            .brandPage()
+            .starveilPageHeader("个人中心", revealsTitleOnScroll: true)
+            .navigationDestination(for: UserRoute.self) { routeDestination($0) }
+            .sheet(isPresented: $showAuthSheet) {
+                if let repository {
+                    UserAuthSheet(
+                        repository: repository,
+                        authPolicy: featureConfig.authPolicy
+                    ) { signedIn in
+                        detail = signedIn
+                        Task { await loadHistory() }
+                    }
+                }
+            }
+            .alert("修改昵称", isPresented: $showRenameAlert) {
+                TextField("新昵称", text: $nickDraft)
+                Button("保存") { Task { await saveNickName() } }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+                Button("退出登录", role: .destructive) { Task { await performLogout() } }
+                Button("取消", role: .cancel) {}
+            }
+            .alert("修改昵称失败", isPresented: Binding(
+                get: { renameError != nil },
+                set: { if !$0 { renameError = nil } }
+            )) {
+                Button("好", role: .cancel) { renameError = nil }
+            } message: {
+                Text(renameError ?? "")
+            }
+            .alert("版本更新", isPresented: Binding(
+                get: { updateNotice != nil },
+                set: { if !$0 { updateNotice = nil } }
+            )) {
+                Button("好", role: .cancel) { updateNotice = nil }
+            } message: {
+                Text(updateNotice ?? "")
+            }
+            .task { await loadInitial() }
+            .refreshable { await refreshLiveDetail() }
     }
 
     private var dashboardScrollContent: some View {
@@ -153,9 +356,7 @@ public struct UserScreen: View {
             }
         }
     }
-}
 
-private extension UserScreen {
     func loadInitial() async {
         if let cached = await sessionRepository?.cachedUser() {
             detail = UserDetail(
@@ -226,5 +427,12 @@ private extension UserScreen {
         detail = nil
         history = []
         actions.onSignedOut()
+    }
+
+    func runDiagnosticLoad() async {
+        diagLoading = true
+        await loadInitial()
+        diagLoading = false
+        diagMessage = "detail=\(detail == nil ? "nil" : "ok") history=\(history.count)"
     }
 }
