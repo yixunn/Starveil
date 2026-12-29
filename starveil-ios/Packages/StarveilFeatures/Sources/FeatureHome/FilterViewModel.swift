@@ -231,8 +231,7 @@ public final class FilterViewModel: ObservableObject {
             options: [
                 FilterOption(label: "全部", value: ""),
                 FilterOption(label: "最热", value: "hits"),
-                FilterOption(label: "评分", value: "score"),
-                FilterOption(label: "月榜", value: "hits_month")
+                FilterOption(label: "评分", value: "score")
             ],
             selected: selected
         )
