@@ -18,9 +18,16 @@ struct PayMembershipHero: View {
         VStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(theme.goldGradient.opacity(0.36))
+                    .fill(
+                        RadialGradient(
+                            colors: [theme.brandGold.opacity(0.42), Color.clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 60
+                        )
+                    )
                     .frame(width: 120, height: 120)
-                    .blur(radius: 26)
+                    .allowsHitTesting(false)
 
                 Image(systemName: "crown.fill")
                     .font(.system(size: 54, weight: .semibold))
@@ -28,7 +35,7 @@ struct PayMembershipHero: View {
             }
             .frame(height: 96)
 
-            Text("星幕会员 Pro")
+            Text("AVAFUN 会员 Pro")
                 .font(.title.weight(.bold))
                 .foregroundStyle(theme.onImage)
 
