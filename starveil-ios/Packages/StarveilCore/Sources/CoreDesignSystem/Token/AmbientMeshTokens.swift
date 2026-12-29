@@ -293,6 +293,7 @@ public struct BrandGlowBackground: View {
         }
         .background(theme.background)
         .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
 
