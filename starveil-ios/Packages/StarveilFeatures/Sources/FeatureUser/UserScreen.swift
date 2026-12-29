@@ -60,7 +60,6 @@ public struct UserScreen: View {
     @State private var showRenameAlert = false
     @State private var showLogoutConfirm = false
     @State private var nickDraft = ""
-    @State private var hasLoadedInitial = false
     @State private var renameError: String?
     @State private var isCheckingUpdate = false
     @State private var updateNotice: String?
@@ -124,10 +123,6 @@ public struct UserScreen: View {
                 Text(updateNotice ?? "")
             }
             .task { await loadInitial() }
-            .onAppear {
-                guard hasLoadedInitial else { return }
-                Task { await refreshLiveDetail() }
-            }
             .refreshable { await refreshLiveDetail() }
     }
 
@@ -196,7 +191,6 @@ public struct UserScreen: View {
 
 private extension UserScreen {
     func loadInitial() async {
-        hasLoadedInitial = true
         if let cached = await sessionRepository?.cachedUser() {
             detail = UserDetail(
                 userId: cached.userId,
