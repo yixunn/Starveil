@@ -42,6 +42,7 @@ public struct StarveilPageHeader<Trailing: View>: View {
                     .scaleEffect(isTitleVisible ? 1 : 0.96)
                     .offset(y: isTitleVisible ? 0 : 4)
                     .animation(.easeOut(duration: 0.2), value: isTitleVisible)
+                    .allowsHitTesting(false)
             }
 
             HStack {
@@ -61,12 +62,18 @@ public struct StarveilPageHeader<Trailing: View>: View {
         .background(softProgressiveBackdrop)
     }
 
+    @ViewBuilder
     private var softProgressiveBackdrop: some View {
-        VariableBlurView(startPoint: 1.0, endPoint: 0.28)
-            .ignoresSafeArea(edges: .top)
-            .padding(.bottom, -24)
-            .opacity(Double(blurProgress))
-            .allowsHitTesting(false)
+        // 滚动偏移监听只在 iOS 18+ 生效，旧系统上 blurProgress 恒为 0，直接不创建被遮罩的 UIVisualEffectView。
+        if #available(iOS 18.0, macOS 15.0, *) {
+            VariableBlurView(startPoint: 1.0, endPoint: 0.28)
+                .ignoresSafeArea(edges: .top)
+                .padding(.bottom, -24)
+                .opacity(Double(blurProgress))
+                .allowsHitTesting(false)
+        } else {
+            Color.clear
+        }
     }
 }
 
@@ -141,18 +148,39 @@ private extension EnvironmentValues {
     }
 }
 
+/// 顶栏滚动呈现折叠态：把连续滚动偏移量化为有限的「模糊档位 + 标题显隐」，
+/// 避免每 0.5pt 写回 `@State` 触发顶栏宿主与 `safeAreaInset` 反复重排。
+struct StarveilHeaderScrollPresentation: Equatable, Sendable {
+    static let blurStepCount = 4
+    static let collapsed = StarveilHeaderScrollPresentation(blurStep: 0, showsTitle: false)
+
+    let blurStep: Int
+    let showsTitle: Bool
+
+    var blurProgress: CGFloat {
+        CGFloat(blurStep) / CGFloat(Self.blurStepCount)
+    }
+
+    func advancing(to rawOffset: CGFloat) -> StarveilHeaderScrollPresentation {
+        let offset = min(max(rawOffset, 0), 120)
+        let step = min(max(Int(((offset - 4) / 9).rounded()), 0), Self.blurStepCount)
+        let titleThreshold: CGFloat = showsTitle ? 46 : 52
+        return StarveilHeaderScrollPresentation(blurStep: step, showsTitle: offset > titleThreshold)
+    }
+}
+
 private struct StarveilPageHeaderHostModifier<Trailing: View>: ViewModifier {
     let title: String
     let revealsTitleOnScroll: Bool
     let trailing: Trailing
-    @State private var scrollOffset: CGFloat = 0
+    @State private var presentation = StarveilHeaderScrollPresentation.collapsed
 
     private var blurProgress: CGFloat {
-        min(max((scrollOffset - 4) / 36, 0), 1)
+        presentation.blurProgress
     }
 
     private var isTitleVisible: Bool {
-        revealsTitleOnScroll ? scrollOffset > 52 : true
+        revealsTitleOnScroll ? presentation.showsTitle : true
     }
 
     func body(content: Content) -> some View {
@@ -160,10 +188,9 @@ private struct StarveilPageHeaderHostModifier<Trailing: View>: ViewModifier {
             .environment(
                 \.starveilHeaderScrollSink,
                 StarveilHeaderScrollSink { offset in
-                    let clamped = min(max(offset, 0), 120)
-                    let quantized = (clamped * 2).rounded() / 2
-                    if abs(quantized - scrollOffset) >= 0.5 {
-                        scrollOffset = quantized
+                    let next = presentation.advancing(to: offset)
+                    if next != presentation {
+                        presentation = next
                     }
                 }
             )
