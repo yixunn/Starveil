@@ -140,10 +140,12 @@ public extension View {
                 self.glassEffect(interactive ? .regular.interactive() : .regular, in: .circle)
             }
         } else {
-            self.background(.ultraThinMaterial, in: Circle())
+            self.background(Palette.glassChip, in: Circle())
+                .overlay(Circle().strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         }
         #else
-        self.background(.ultraThinMaterial, in: Circle())
+        self.background(Palette.glassChip, in: Circle())
+            .overlay(Circle().strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         #endif
     }
 
@@ -159,10 +161,12 @@ public extension View {
                 self.glassEffect(isInteractive ? .regular.interactive() : .regular, in: .capsule)
             }
         } else {
-            self.background(.ultraThinMaterial, in: Capsule())
+            self.background(Palette.sheet.opacity(0.72), in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         }
         #else
-        self.background(.ultraThinMaterial, in: Capsule())
+        self.background(Palette.sheet.opacity(0.72), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         #endif
     }
 
@@ -174,10 +178,12 @@ public extension View {
         if #available(iOS 26.0, *) {
             self.glassEffect(clear ? .clear.interactive() : .regular.interactive(), in: shape)
         } else {
-            self.background(.ultraThinMaterial, in: shape)
+            self.background(Palette.sheet.opacity(0.92), in: shape)
+                .overlay(shape.strokeBorder(Palette.glassBorder, lineWidth: 0.6))
         }
         #else
-        self.background(.ultraThinMaterial, in: shape)
+        self.background(Palette.sheet.opacity(0.92), in: shape)
+            .overlay(shape.strokeBorder(Palette.glassBorder, lineWidth: 0.6))
         #endif
     }
 
@@ -197,12 +203,14 @@ public extension View {
                 self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
             }
         } else {
-            self.background(.ultraThinMaterial, in: shape)
-                .background(tint ?? Color.clear, in: shape)
+            self.background(Palette.sheet.opacity(0.72), in: shape)
+                .background(tint ?? Palette.glassFill, in: shape)
+                .overlay(shape.strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         }
         #else
-        self.background(.ultraThinMaterial, in: shape)
-            .background(tint ?? Color.clear, in: shape)
+        self.background(Palette.sheet.opacity(0.72), in: shape)
+            .background(tint ?? Palette.glassFill, in: shape)
+            .overlay(shape.strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         #endif
     }
 
@@ -217,12 +225,14 @@ public extension View {
                 self.glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
             }
         } else {
-            self.background(.ultraThinMaterial, in: Capsule())
-                .background(tint ?? Color.clear, in: Capsule())
+            self.background(Palette.sheet.opacity(0.72), in: Capsule())
+                .background(tint ?? Palette.glassFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         }
         #else
-        self.background(.ultraThinMaterial, in: Capsule())
-            .background(tint ?? Color.clear, in: Capsule())
+        self.background(Palette.sheet.opacity(0.72), in: Capsule())
+            .background(tint ?? Palette.glassFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.glassBorder, lineWidth: 0.5))
         #endif
     }
 
@@ -269,7 +279,7 @@ private struct JellyGlassCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(.ultraThinMaterial, in: shape)
+            .background(Palette.sheet.opacity(0.62), in: shape)
             .background(highlighted ? theme.primary.opacity(0.22) : theme.glassFill, in: shape)
             .overlay(
                 shape.strokeBorder(
@@ -294,7 +304,7 @@ private struct SmokedLiquidGlassRectModifier: ViewModifier {
                 .overlay(shape.strokeBorder(theme.glassBorder, lineWidth: 0.6))
         } else {
             content
-                .background(.ultraThinMaterial, in: shape)
+                .background(Palette.sheet.opacity(0.92), in: shape)
                 .background(theme.onImageSurface.opacity(0.72), in: shape)
                 .overlay(shape.strokeBorder(theme.glassBorder, lineWidth: 0.6))
         }
