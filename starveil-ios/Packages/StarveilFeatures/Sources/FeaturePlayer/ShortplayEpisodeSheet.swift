@@ -44,9 +44,13 @@ struct ShortplayEpisodeSheet: View {
         .starveilSmokedLiquidGlassRect(cornerRadius: 26)
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
-        .onAppear {
-            selectedPage = min(pageCount - 1, currentIndex / pageSize)
-        }
+        .onAppear { syncSelectedPage() }
+        .onChange(of: currentIndex) { _ in syncSelectedPage() }
+        .onChange(of: episodes.count) { _ in syncSelectedPage() }
+    }
+
+    private func syncSelectedPage() {
+        selectedPage = min(pageCount - 1, max(0, currentIndex / pageSize))
     }
 
     private var headerRow: some View {
