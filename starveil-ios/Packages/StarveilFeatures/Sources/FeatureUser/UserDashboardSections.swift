@@ -145,6 +145,7 @@ struct UserPrimaryTilesGrid: View {
     @Environment(\.starveilTheme) private var theme
     let points: Int
     let historyCount: Int
+    let routeDestination: (UserRoute) -> AnyView
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -153,7 +154,7 @@ struct UserPrimaryTilesGrid: View {
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
-            NavigationLink(value: UserRoute.favorites) {
+            NavigationLink(destination: routeDestination(.favorites)) {
                 tileContent(
                     icon: "heart.fill",
                     iconTint: theme.badge,
@@ -164,7 +165,7 @@ struct UserPrimaryTilesGrid: View {
             }
             .buttonStyle(.plain)
 
-            NavigationLink(value: UserRoute.history) {
+            NavigationLink(destination: routeDestination(.history)) {
                 tileContent(
                     icon: "clock.fill",
                     iconTint: theme.onImage.opacity(0.9),
@@ -175,7 +176,7 @@ struct UserPrimaryTilesGrid: View {
             }
             .buttonStyle(.plain)
 
-            NavigationLink(value: UserRoute.tasks) {
+            NavigationLink(destination: routeDestination(.tasks)) {
                 tileContent(
                     icon: "calendar.badge.checkmark",
                     iconTint: theme.brandGold,
@@ -186,7 +187,7 @@ struct UserPrimaryTilesGrid: View {
             }
             .buttonStyle(.plain)
 
-            NavigationLink(value: UserRoute.messages) {
+            NavigationLink(destination: routeDestination(.messages)) {
                 tileContent(
                     icon: "bell.fill",
                     iconTint: theme.onImage.opacity(0.9),
@@ -244,6 +245,7 @@ struct UserGroupedRowsCard: View {
     let isCheckingUpdate: Bool
     let agreementURL: URL?
     let privacyURL: URL?
+    let routeDestination: (UserRoute) -> AnyView
     let onCheckUpdate: () -> Void
 
     var body: some View {
@@ -252,7 +254,7 @@ struct UserGroupedRowsCard: View {
 
             rowDivider
 
-            NavigationLink(value: UserRoute.feedback) {
+            NavigationLink(destination: routeDestination(.feedback)) {
                 rowContent(
                     icon: "bubble.left.and.bubble.right",
                     title: "意见反馈",
