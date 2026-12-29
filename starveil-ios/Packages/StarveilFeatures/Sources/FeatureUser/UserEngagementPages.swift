@@ -16,9 +16,16 @@ struct UserLoginRequiredView: View {
         VStack(spacing: DesignSpacingToken.md) {
             ZStack {
                 Circle()
-                    .fill(theme.primary.opacity(0.14))
+                    .fill(
+                        RadialGradient(
+                            colors: [theme.primary.opacity(0.28), Color.clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 42
+                        )
+                    )
                     .frame(width: 84, height: 84)
-                    .blur(radius: 24)
+                    .allowsHitTesting(false)
                 Image(systemName: icon)
                     .font(.system(size: 28, weight: .light))
                     .symbolRenderingMode(.hierarchical)
