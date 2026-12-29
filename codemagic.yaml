@@ -1,0 +1,79 @@
+# Codemagic iOS 打包配置（Starveil）
+# 两个工作流：
+#   starveil-ios-unsigned —— 不签名，只出 IPA（签名材料到位前用这个）
+#   starveil-ios-release  —— 自动签名 + App Store 分发（需要 Developer Portal 集成 starveil_asc）
+# 环境变量组 starveil_ios：STARVEIL_API_HOST、STARVEIL_API_SIGNATURE_SECRET
+
+workflows:
+  starveil-ios-unsigned:
+    name: Starveil iOS 未签名 IPA
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - starveil_ios
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "starveil-ios/Starveil.xcodeproj"
+        XCODE_SCHEME: "Starveil"
+    scripts:
+      - name: Build archive without signing
+        script: |
+          xcodebuild archive \
+            -project "$XCODE_PROJECT" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Starveil.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            STARVEIL_API_HOST="$STARVEIL_API_HOST" \
+            STARVEIL_API_SIGNATURE_SECRET="$STARVEIL_API_SIGNATURE_SECRET"
+      - name: Package unsigned IPA
+        script: |
+          APP=$(find build/Starveil.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
+          if [ -z "$APP" ]; then echo "没有找到 .app" >&2; exit 1; fi
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          cd build/ipa && zip -qry Starveil-1.1.7-unsigned.ipa Payload
+          ls -lh Starveil-1.1.7-unsigned.ipa
+    artifacts:
+      - build/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+  starveil-ios-release:
+    name: Starveil iOS IPA
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: starveil_asc
+    environment:
+      groups:
+        - starveil_ios
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: app.avafun.com
+      vars:
+        XCODE_PROJECT: "starveil-ios/Starveil.xcodeproj"
+        XCODE_SCHEME: "Starveil"
+    scripts:
+      - name: Check API config
+        script: |
+          if [ -z "$STARVEIL_API_HOST" ] || [ -z "$STARVEIL_API_SIGNATURE_SECRET" ]; then
+            echo "缺少 STARVEIL_API_HOST 或 STARVEIL_API_SIGNATURE_SECRET（在 Codemagic 环境变量里配置）" >&2
+            exit 1
+          fi
+          echo "API host 已配置：$(echo "$STARVEIL_API_HOST" | sed -E 's#(https?://)[^/]*#\1***#')"
+      - name: Set up code signing
+        script: |
+          xcode-project use-profiles
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --config Release \
+            --archive-xcargs "STARVEIL_API_HOST=$STARVEIL_API_HOST STARVEIL_API_SIGNATURE_SECRET=$STARVEIL_API_SIGNATURE_SECRET"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
