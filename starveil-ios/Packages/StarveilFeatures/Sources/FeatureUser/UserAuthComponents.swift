@@ -15,8 +15,8 @@ enum AuthMode: String, CaseIterable, Equatable {
 
     var headline: String {
         switch self {
-        case .login: return "登录星幕"
-        case .register: return "创建星幕账号"
+        case .login: return "登录 AVAFUN"
+        case .register: return "创建 AVAFUN 账号"
         }
     }
 
@@ -92,15 +92,29 @@ struct AuthBrandHeader: View {
     private var brandEmblem: some View {
         ZStack {
             Circle()
-                .fill(theme.badge.opacity(0.24))
+                .fill(
+                    RadialGradient(
+                        colors: [theme.badge.opacity(0.34), Color.clear],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 32
+                    )
+                )
                 .frame(width: 64, height: 64)
                 .offset(x: 12, y: -10)
-                .blur(radius: 26)
+                .allowsHitTesting(false)
             Circle()
-                .fill(theme.primary.opacity(0.18))
+                .fill(
+                    RadialGradient(
+                        colors: [theme.primary.opacity(0.30), Color.clear],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 36
+                    )
+                )
                 .frame(width: 72, height: 72)
                 .offset(x: -10, y: 10)
-                .blur(radius: 28)
+                .allowsHitTesting(false)
 
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(theme.onImageSurface)
