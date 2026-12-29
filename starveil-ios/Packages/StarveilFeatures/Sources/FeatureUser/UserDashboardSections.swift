@@ -15,7 +15,7 @@ struct UserProfileHero: View {
             avatarCluster
             VStack(spacing: DesignSpacingToken.xxs) {
                 HStack(spacing: DesignSpacingToken.xs) {
-                    Text(detail?.nickName ?? "登录星幕")
+                    Text(detail?.nickName ?? "登录 AVAFUN")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(theme.onImage)
                         .lineLimit(1)
@@ -53,9 +53,19 @@ struct UserProfileHero: View {
         ZStack(alignment: .bottomTrailing) {
             ZStack {
                 Circle()
-                    .fill((detail?.isVIP == true ? theme.brandGold : theme.primary).opacity(0.14))
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (detail?.isVIP == true ? theme.brandGold : theme.primary).opacity(0.26),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 48
+                        )
+                    )
                     .frame(width: 96, height: 96)
-                    .blur(radius: 24)
+                    .allowsHitTesting(false)
                 StarveilAvatarView(urlString: detail?.avatarURL ?? "", isLoggedIn: detail != nil, size: 78)
                     .overlay {
                         if detail?.isVIP == true {
@@ -99,7 +109,7 @@ struct UserProBanner: View {
                     .background(theme.brandGold.opacity(0.16), in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isVIP ? "星幕尊享会员" : "升级星幕 Pro")
+                    Text(isVIP ? "AVAFUN 尊享会员" : "升级 AVAFUN Pro")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.onImage)
                     Text(isVIP ? (detail?.formattedEndTime ?? "会员权益生效中") : "解锁全站高清片库与极速线路")
