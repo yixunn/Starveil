@@ -54,9 +54,16 @@ struct AssistantEmptyState: View {
         VStack(spacing: DesignSpacingToken.sm) {
             ZStack {
                 Circle()
-                    .fill(theme.primary.opacity(0.18))
+                    .fill(
+                        RadialGradient(
+                            colors: [theme.primary.opacity(0.30), Color.clear],
+                            center: .center,
+                            startRadius: 0,
+                            endRadius: 48
+                        )
+                    )
                     .frame(width: 96, height: 96)
-                    .blur(radius: 26)
+                    .allowsHitTesting(false)
                 StarveilLottieView(assetName: "home_logo_ai", loop: true, speed: 0.9)
                     .frame(width: 52, height: 52)
                     .frame(width: 72, height: 72)
@@ -67,7 +74,7 @@ struct AssistantEmptyState: View {
                 Text("今天想看点什么")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(theme.onImage)
-                Text("说一段模糊剧情、演员导演或此刻心情，星幕 AI 帮你精准挑片")
+                Text("说一段模糊剧情、演员导演或此刻心情，AVAFUN AI 帮你精准挑片")
                     .font(.footnote)
                     .foregroundStyle(theme.onImageFaint)
                     .multilineTextAlignment(.center)
