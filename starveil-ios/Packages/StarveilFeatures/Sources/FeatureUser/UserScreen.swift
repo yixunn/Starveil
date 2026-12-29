@@ -82,48 +82,14 @@ public struct UserScreen: View {
     }
 
     public var body: some View {
-        dashboardScrollContent
-            .brandPage()
-            .starveilPageHeader("个人中心", revealsTitleOnScroll: true)
-            .navigationDestination(for: UserRoute.self) { routeDestination($0) }
-            .sheet(isPresented: $showAuthSheet) {
-                if let repository {
-                    UserAuthSheet(
-                        repository: repository,
-                        authPolicy: featureConfig.authPolicy
-                    ) { signedIn in
-                        detail = signedIn
-                        Task { await loadHistory() }
-                    }
-                }
+        VStack(spacing: 16) {
+            Text("我的")
+                .font(.title)
+            Button("测试点击") {
+                print("UserScreen test tap")
             }
-            .alert("修改昵称", isPresented: $showRenameAlert) {
-                TextField("新昵称", text: $nickDraft)
-                Button("保存") { Task { await saveNickName() } }
-                Button("取消", role: .cancel) {}
-            }
-            .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-                Button("退出登录", role: .destructive) { Task { await performLogout() } }
-                Button("取消", role: .cancel) {}
-            }
-            .alert("修改昵称失败", isPresented: Binding(
-                get: { renameError != nil },
-                set: { if !$0 { renameError = nil } }
-            )) {
-                Button("好", role: .cancel) { renameError = nil }
-            } message: {
-                Text(renameError ?? "")
-            }
-            .alert("版本更新", isPresented: Binding(
-                get: { updateNotice != nil },
-                set: { if !$0 { updateNotice = nil } }
-            )) {
-                Button("好", role: .cancel) { updateNotice = nil }
-            } message: {
-                Text(updateNotice ?? "")
-            }
-            .task { await loadInitial() }
-            .refreshable { await refreshLiveDetail() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var dashboardScrollContent: some View {
