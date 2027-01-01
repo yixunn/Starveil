@@ -45,7 +45,7 @@ func TestPlanByIDOnlySellsPublished(t *testing.T) {
 // 差一个时区（两条 SQL 各算一遍）、重复回调把区间改小（markGrantedSQL 漏了 IS NULL）。
 func TestGrantMembershipSplitsIntoTwoSteps(t *testing.T) {
 	checks := []struct{ name, sqlText, want string }{
-		{"起算点取较大者", grantBaseSQL, "GREATEST(COALESCE(expires_at, ?), ?)"},
+		{"起算点直接读 expires_at 原列", grantBaseSQL, "SELECT expires_at FROM account"},
 		{"起算点必须加行锁", grantBaseSQL, "FOR UPDATE"},
 		{"到期时间写绝对值", grantMembershipSQL, "expires_at = ?"},
 		{"卡密保留已生效付费组", grantMembershipKeepGroupSQL, "ELSE group_id END"},
@@ -68,6 +68,29 @@ func TestGrantMembershipSplitsIntoTwoSteps(t *testing.T) {
 	for _, want := range []string{"grant_from = ?", "grant_to = ?", "granted_at IS NULL"} {
 		if !strings.Contains(markGrantedSQL, want) {
 			t.Fatalf("发放回写缺少 %q\n%s", want, markGrantedSQL)
+		}
+	}
+}
+
+// TestMembershipBase 锁住起算点口径：未过期续期、已过期/为空从当前时间开始。
+//
+// 旧实现把 GREATEST 放在 SQL 里，MySQL 5.7 返回 []byte，Scan 到 time.Time 直接报错
+// （卡密核销与积分兑换整条链路 500）。改在 Go 侧算之后，三种状态都在这里钉住。
+func TestMembershipBase(t *testing.T) {
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		in   sql.NullTime
+		want time.Time
+	}{
+		{"未过期的续费从原到期时间续", sql.NullTime{Time: now.AddDate(0, 0, 5), Valid: true}, now.AddDate(0, 0, 5)},
+		{"已过期从当前时间起算", sql.NullTime{Time: now.AddDate(0, 0, -1), Valid: true}, now},
+		{"从未开通过从当前时间起算", sql.NullTime{}, now},
+		{"到期时间等于当前时间从当前时间起算", sql.NullTime{Time: now, Valid: true}, now},
+	}
+	for _, c := range cases {
+		if got := membershipBase(c.in, now); !got.Equal(c.want) {
+			t.Fatalf("%s：得到 %s，期望 %s", c.name, got, c.want)
 		}
 	}
 }

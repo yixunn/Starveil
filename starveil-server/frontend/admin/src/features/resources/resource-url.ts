@@ -3,14 +3,14 @@ import { useEffect } from 'react';
 export type ResourceUrlState = { page: number; search: string; status: string | null };
 
 /** 列表的搜索词、筛选档位与页码写进地址栏，刷新/后退回来还能落在同一视图。 */
-export function readResourceUrlState(): ResourceUrlState {
+export function readResourceUrlState(filterKey = 'status'): ResourceUrlState {
   if (typeof window === 'undefined') return { page: 1, search: '', status: null };
   const params = new URLSearchParams(window.location.search);
   const rawPage = Number(params.get('page'));
   return {
     page: Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1,
     search: (params.get('wd') ?? '').slice(0, 80),
-    status: params.has('status') ? (params.get('status') ?? '') : null,
+    status: params.has(filterKey) ? (params.get(filterKey) ?? '') : null,
   };
 }
 
@@ -21,12 +21,14 @@ export function useSyncResourceUrl({
   status,
   defaultStatus,
   hasFilter,
+  filterKey = 'status',
 }: {
   page: number;
   search: string;
   status: string;
   defaultStatus: string;
   hasFilter: boolean;
+  filterKey?: string;
 }) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -36,11 +38,11 @@ export function useSyncResourceUrl({
     const kw = search.trim();
     if (kw) url.searchParams.set('wd', kw);
     else url.searchParams.delete('wd');
-    if (hasFilter && status !== defaultStatus) url.searchParams.set('status', status);
-    else url.searchParams.delete('status');
+    if (hasFilter && status !== defaultStatus) url.searchParams.set(filterKey, status);
+    else url.searchParams.delete(filterKey);
     const next = url.pathname + url.search + url.hash;
     if (next !== window.location.pathname + window.location.search + window.location.hash) {
       window.history.replaceState(window.history.state, '', next);
     }
-  }, [page, search, status, defaultStatus, hasFilter]);
+  }, [page, search, status, defaultStatus, hasFilter, filterKey]);
 }

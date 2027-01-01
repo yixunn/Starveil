@@ -263,8 +263,10 @@ func (s *AdminCatalogService) SavePlayer(ctx context.Context, p mysql.PlayerAdmi
 	if strings.TrimSpace(p.Status) == "" {
 		p.Status = "published"
 	}
-	if err := validateStatus(p.Status); err != nil {
-		return 0, err
+	// vodplayer.status 的 ENUM 只有 published / offline（没有 draft）：
+	// 放行 draft 会在写库时撞 MySQL 1265，把参数错误变成 500。
+	if p.Status != "published" && p.Status != "offline" {
+		return 0, invalidInput("service: 非法状态 %q（播放器仅支持 published / offline）", p.Status)
 	}
 	id, err := s.repo.AdminSavePlayer(ctx, p)
 	if err != nil {

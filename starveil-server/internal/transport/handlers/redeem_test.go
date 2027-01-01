@@ -41,6 +41,34 @@ func TestRedeemErrOrFailBusiness(t *testing.T) {
 	}
 }
 
+// TestRedeemErrOrFailReadableMessages 验证业务失败带可读文案，而不是通用「参数错误」。
+func TestRedeemErrOrFailReadableMessages(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{service.ErrPlanNotRedeemable, "该套餐不支持积分兑换"},
+		{service.ErrInsufficientPoints, "积分不足"},
+		{service.ErrPlanUnavailable, "套餐不存在或已下架"},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		redeemErrOrFail(rec, httptest.NewRequest(http.MethodPost, "/", nil), c.err)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), c.want) {
+			t.Fatalf("%v：期望 400 且包含 %q，实际 %d %s", c.err, c.want, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestCardErrOrFailConfigMessage 验证后台配置缺失时回可读提示而非 500 服务异常。
+func TestCardErrOrFailConfigMessage(t *testing.T) {
+	rec := httptest.NewRecorder()
+	cardErrOrFail(rec, httptest.NewRequest(http.MethodPost, "/", nil), service.ErrCardConfig)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "卡密核销配置未完成") {
+		t.Fatalf("配置缺失应回可读 400，实际 %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // TestRedeemErrOrFailThrottle 验证冷却回 429 且文案是「兑换」口径。
 //
 // 冷却桶与下单共用（同一账号的写操作），所以 Action 由服务层改写；

@@ -82,6 +82,20 @@ func TestRedeemCardThrottled(t *testing.T) {
 	}
 }
 
+// TestRedeemCardConfigMissingIsReadable 验证后台配置缺失映射为可读业务错误。
+func TestRedeemCardConfigMissingIsReadable(t *testing.T) {
+	now := time.Now()
+	for _, repoErr := range []error{mysql.ErrMembershipConfig, mysql.ErrRateMissing} {
+		repo := &fakeCardRepo{err: repoErr}
+		svc := newCardSvc(repo, &memStore{}, func() time.Time { return now })
+		_, _, _, err := svc.RedeemCard(context.Background(), 10086, "C1", "", "1.2.3.4")
+		if !errors.Is(err, ErrCardConfig) {
+			t.Fatalf("%v 应映射为 ErrCardConfig，实际 %v", repoErr, err)
+		}
+		now = now.Add(11 * time.Second)
+	}
+}
+
 // TestRedeemCardLocksAfterRepeatedFailures 验证「1 分钟内输错 5 次就暂停」。
 //
 // 冷却挡不住"每 10 秒试一次"的慢速爆破：卡号印在卡上、口令空间不大，慢慢试就是

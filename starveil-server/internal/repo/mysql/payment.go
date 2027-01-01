@@ -356,11 +356,15 @@ const markGrantedSQL = "UPDATE `order` SET granted_at = ?, grant_from = ?, grant
 
 // grantBaseSQL 读出这次发放的起算点，并锁住账号行。
 //
-// GREATEST(COALESCE(expires_at, ?), ?) 与原实现同口径：没到期就从原到期时间续，
-// 已经过期就从 now 起算。取起算点这一查**必须**带 FOR UPDATE：读到的可能是
-// 另一笔结算刚写回的到期时间，只有行锁才能保证"读到"与"写下"之间没人插进来
-// （否则两笔并发发放会互相覆盖，少发天数）。
-const grantBaseSQL = "SELECT GREATEST(COALESCE(expires_at, ?), ?) FROM account WHERE id = ? FOR UPDATE"
+// 不在 SQL 里写 GREATEST(COALESCE(expires_at, ?), ?)：MySQL 5.7 对表达式结果
+// 不再返回 DATETIME 类型，驱动会按 []byte 交付，Scan 到 time.Time 直接报
+// "unsupported Scan, storing driver.Value type []uint8 into type *time.Time"，
+// 卡密核销与积分兑换都会 500。这里只取 expires_at 原列（可空 DATETIME），
+// 起算点由 membershipBase 在 Go 侧计算：没到期就从原到期时间续，过期/为空从 now 起算。
+//
+// 取起算点这一查**必须**带 FOR UPDATE：读到的可能是另一笔结算刚写回的到期时间，
+// 只有行锁才能保证"读到"与"写下"之间没人插进来（否则两笔并发发放会互相覆盖，少发天数）。
+const grantBaseSQL = "SELECT expires_at FROM account WHERE id = ? FOR UPDATE"
 
 // grantMembershipSQL 把到期时间写成算好的绝对时间。
 //
@@ -399,6 +403,14 @@ func membershipDays(m Membership) int {
 // addDays 按自然日加天数，与 MySQL 的 INTERVAL ? DAY 同口径。
 func addDays(from time.Time, days int) time.Time { return from.AddDate(0, 0, days) }
 
+// membershipBase 计算本次会员发放的起算点：未过期从原到期时间续，已过期或为空从 now 起算。
+func membershipBase(expires sql.NullTime, now time.Time) time.Time {
+	if expires.Valid && expires.Time.After(now) {
+		return expires.Time
+	}
+	return now
+}
+
 // grantWindowTx 在调用方事务里延长会员，并返回本次发放的区间 [起算点, 到期时间]。
 //
 // 区间由结算方写回订单（order.grant_from / grant_to），退款按它回退。
@@ -406,12 +418,14 @@ func addDays(from time.Time, days int) time.Time { return from.AddDate(0, 0, day
 func grantWindowTx(
 	ctx context.Context, tx *sql.Tx, m Membership, now time.Time,
 ) (from time.Time, to time.Time, err error) {
-	if err := tx.QueryRowContext(ctx, grantBaseSQL, now, now, m.AccountID).Scan(&from); err != nil {
+	var expires sql.NullTime
+	if err := tx.QueryRowContext(ctx, grantBaseSQL, m.AccountID).Scan(&expires); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return from, to, fmt.Errorf("mysql: 账号 %d 不存在，无法发放会员: %w", m.AccountID, ErrNotFound)
 		}
 		return from, to, fmt.Errorf("mysql: 读取会员起算点失败: %w", err)
 	}
+	from = membershipBase(expires, now)
 	to = addDays(from, membershipDays(m))
 	var execErr error
 	if m.KeepGroup {

@@ -107,4 +107,7 @@ func TestUploadsServesStreamStoreAndEnforcesWithdrawOwner(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != "secret-qr" {
 		t.Fatalf("属主访问收款码应返回 200，实际 code=%d body=%q", rec.Code, rec.Body.String())
 	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Fatalf("收款码响应必须带 no-store 防止边缘缓存，实际 Cache-Control=%q", cc)
+	}
 }

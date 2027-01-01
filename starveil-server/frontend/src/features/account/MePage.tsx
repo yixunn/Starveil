@@ -7,6 +7,7 @@ import {
   Clock,
   Crown,
   Heart,
+  PencilSimple,
   Receipt,
   SignOut,
   Sparkle,
@@ -49,6 +50,7 @@ const ENTRY_GROUPS = [
   {
     title: '账户',
     items: [
+      { to: '/me/profile', label: '编辑资料', hint: '修改昵称与头像', icon: PencilSimple },
       { to: '/me/messages', label: '消息', hint: '系统与运营通知', icon: Bell },
       { to: '/me/orders', label: '我的订单', hint: '充值与购买记录', icon: Receipt },
       { to: '/me/withdraw', label: '提现', hint: '收益与到账记录', icon: Wallet },

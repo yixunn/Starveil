@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RESOURCES, type ResourceConfig } from './schema';
-import { fetchRows, toBody } from './resource-utils';
+import { exportUrl, fetchRows, toBody } from './resource-utils';
 
 /** 把 fetch 换成一个只回空列表的桩，并把每次请求的 URL 记下来。 */
 function stubFetch(): { urls: string[] } {
@@ -57,6 +57,26 @@ describe('fetchRows 的状态筛选', () => {
     const { urls } = stubFetch();
     await fetchRows(cfgOf('gbook'), { page: 1, keyword: '', filter: { status: '' } });
     expect(queryOf(urls).has('status')).toBe(false);
+  });
+});
+
+describe('片库质量筛选与导出', () => {
+  it('列表请求带 quality 档位，空档不发', async () => {
+    const { urls } = stubFetch();
+    await fetchRows(cfgOf('content'), { page: 1, keyword: '', filter: { quality: 'dead_line' } });
+    expect(queryOf(urls).get('quality')).toBe('dead_line');
+
+    const second = stubFetch();
+    await fetchRows(cfgOf('content'), { page: 1, keyword: '', filter: { quality: '' } });
+    expect(queryOf(second.urls).has('quality')).toBe(false);
+  });
+
+  it('导出链接带上当前搜索词与质量筛选，避免导出全库', () => {
+    const url = exportUrl(cfgOf('content'), '斗破', 'no_blurb');
+    expect(url).toContain('vods/export?');
+    expect(url).toContain('wd=');
+    expect(url).toContain('quality=no_blurb');
+    expect(exportUrl(cfgOf('content'), '', '')).toMatch(/vods\/export$/);
   });
 });
 

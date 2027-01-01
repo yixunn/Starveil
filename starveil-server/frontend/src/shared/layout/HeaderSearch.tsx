@@ -131,7 +131,7 @@ export function HeaderSearch() {
         onKeyDown={handleInputKeyDown}
         tabIndex={open ? 0 : -1}
         aria-label="搜索关键词"
-        placeholder="搜索片名、演员（快捷键 /）"
+        placeholder="搜索片名、演员或导演（快捷键 /）"
         className="header-search-input"
       />
       {open ? (

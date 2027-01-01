@@ -136,34 +136,40 @@ interface StarveilApi : DeviceAuthApi, AdApi {
     /**
      * 注册短信验证码（旧常量 `VERIFY_CODE`）。
      * `ac` 固定 `phone`：只支持手机号注册。
+     * 手机号走 POST 表单，不能进 URL query（服务端同时保留 GET 兼容旧版客户端）。
      */
-    @GET(ApiPaths.REGISTER_SMS)
+    @FormUrlEncoded
+    @POST(ApiPaths.REGISTER_SMS)
     suspend fun sendRegisterCode(
-        @Query("to") phone: String,
-        @Query("ac") ac: String = "phone",
+        @Field("to") phone: String,
+        @Field("ac") ac: String = "phone",
     ): ApiEnvelopeDto<String>
 
     /**
-     * 找回密码：**GET + query**，不是表单 POST。`user_pwd` 与 `user_pwd2` 必须都传且相同，`type` 固定 `2`。
+     * 找回密码：POST 表单（`to` / `user_pwd` / `user_pwd2` / `code` / `ac` / `type`）。
+     * `user_pwd` 与 `user_pwd2` 必须都传且相同，`type` 固定 `2`；口令不得进 URL query。
      */
-    @GET(ApiPaths.FIND_PASS)
+    @FormUrlEncoded
+    @POST(ApiPaths.FIND_PASS)
     suspend fun resetPassword(
-        @Query("to") phone: String,
-        @Query("user_pwd") password: String,
-        @Query("user_pwd2") passwordConfirm: String,
-        @Query("code") code: String,
-        @Query("ac") ac: String = "phone",
-        @Query("type") type: String = "2",
+        @Field("to") phone: String,
+        @Field("user_pwd") password: String,
+        @Field("user_pwd2") passwordConfirm: String,
+        @Field("code") code: String,
+        @Field("ac") ac: String = "phone",
+        @Field("type") type: String = "2",
     ): ApiEnvelopeDto<String>
 
     /**
      * 找回密码短信验证码。
      * 与 [sendRegisterCode] 是两个不同路径，混用会拿到"验证码类型不匹配"。
+     * 手机号走 POST 表单，避免进入各级访问日志。
      */
-    @GET(ApiPaths.FIND_PASS_SMS)
+    @FormUrlEncoded
+    @POST(ApiPaths.FIND_PASS_SMS)
     suspend fun sendResetCode(
-        @Query("to") phone: String,
-        @Query("ac") ac: String = "phone",
+        @Field("to") phone: String,
+        @Field("ac") ac: String = "phone",
     ): ApiEnvelopeDto<String>
 
     /** 用户详情。无参数，身份靠 cookie 判定，未登录返回 `code=403`。 */

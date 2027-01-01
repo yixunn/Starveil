@@ -1,5 +1,5 @@
 /** 通用资源页的纯函数工具：取数、建树、列判断、表单转换。 */
-import { api } from '@/lib/api';
+import { api, apiUrl } from '@/lib/api';
 import type { Field, ResourceConfig, StatusBadgeMap } from './schema';
 
 
@@ -32,6 +32,21 @@ export function groupFields(fields: Field[]): { section?: string; fields: Field[
 /** searchEnabled 后端是否支持 wd：没写就以"是否分页"为准。 */
 export function searchEnabled(cfg: ResourceConfig): boolean {
   return cfg.search ?? Boolean(cfg.paged);
+}
+
+/**
+ * exportUrl 把当前搜索词与筛选档带进导出链接。
+ *
+ * 导出的必须是「眼前筛出来的那批」：不带参数时点导出会拿到全库 CSV，
+ * 运营按缺简介/死线路筛完再导出会以为筛错了。
+ */
+export function exportUrl(cfg: ResourceConfig, keyword: string, filterValue: string): string {
+  const path = cfg.exportPath ?? '';
+  const p = new URLSearchParams();
+  if (searchEnabled(cfg) && keyword) p.set('wd', keyword);
+  if (cfg.filter && filterValue) p.set(cfg.filter.key, filterValue);
+  const qs = p.toString();
+  return apiUrl(qs ? `${path}?${qs}` : path);
 }
 
 /**

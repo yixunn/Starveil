@@ -194,6 +194,22 @@ func redeemErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
 		transport.FailMsg(w, apierr.TooManyRequests, te.UserMessage())
 		return
 	}
+	// 用户能自行处理的业务失败要带上可读文案：通用「参数错误」看不出是积分不够
+	// 还是这档套餐不开放兑换，用户只能反复试。
+	switch {
+	case errors.Is(err, service.ErrInsufficientPoints):
+		transport.FailMsg(w, apierr.ParamInvalid, "积分不足")
+		return
+	case errors.Is(err, service.ErrPlanNotRedeemable):
+		transport.FailMsg(w, apierr.ParamInvalid, "该套餐不支持积分兑换")
+		return
+	case errors.Is(err, service.ErrPlanUnavailable):
+		transport.FailMsg(w, apierr.ParamInvalid, "套餐不存在或已下架")
+		return
+	case errors.Is(err, service.ErrMemberDisabled):
+		transport.FailMsg(w, apierr.ParamInvalid, "会员体系已关闭")
+		return
+	}
 	code := accountErrCode(err)
 	if code == apierr.Internal {
 		failInternal(w, r, "积分兑换失败", err)

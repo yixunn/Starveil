@@ -52,7 +52,7 @@ export function ResourcePage({
   const cfg = RESOURCES[name] as ResourceConfig;
   const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
-  const [urlInit] = useState(readResourceUrlState);
+  const [urlInit] = useState(() => readResourceUrlState(cfg.filter?.key ?? 'status'));
   const [page, setPage] = useState(urlInit.page);
   const [search, setSearch] = useState(urlInit.search);
 
@@ -111,7 +111,7 @@ export function ResourcePage({
   }, [page, keyword]);
 
   const defaultStatus = String(cfg.filter?.defaultValue ?? '');
-  useSyncResourceUrl({ page, search, status, defaultStatus, hasFilter: Boolean(cfg.filter) });
+  useSyncResourceUrl({ page, search, status, defaultStatus, hasFilter: Boolean(cfg.filter), filterKey: cfg.filter?.key ?? 'status' });
 
   /** 换筛选：同一帧里回到第 1 页并清空勾选（勾着的行可能已不在新结果里）。 */
   function changeFilter(next: string) {
@@ -344,7 +344,7 @@ export function ResourcePage({
         />
 
         {/* 勾选后才出现：审核队列要能一把刷掉一批，而不是逐行点 */}
-        {(cfg.review || cfg.batchDelete) && picked.size > 0 ? (
+        {(cfg.review || cfg.batchDelete || cfg.batchOps) && picked.size > 0 ? (
           <ReviewBar
             count={picked.size}
             approve={cfg.review?.approve.label}
@@ -352,15 +352,17 @@ export function ResourcePage({
             busy={batchBusy}
             onApprove={cfg.review ? () => void runBatch('approve') : undefined}
             onReject={cfg.review ? () => void runBatch('reject') : undefined}
-            // 只有配了 batchDelete 的资源才画「批量删除」
             onDelete={cfg.batchDelete ? () => void runBatchDelete() : undefined}
+            ids={[...picked].map(Number).filter(Number.isFinite)}
+            ops={cfg.batchOps}
+            onOpsDone={async () => { setPicked(new Set()); await reload(); }}
           />
         ) : null}
 
         <div className="pane-body">
           <DataTable
             idKey={cfg.idKey}
-            selectable={cfg.review || cfg.batchDelete ? { selected: picked, onChange: setPicked } : undefined}
+            selectable={cfg.review || cfg.batchDelete || cfg.batchOps ? { selected: picked, onChange: setPicked } : undefined}
             rows={ordered.map((n) => ({ ...n.row, __depth: n.depth })) as Record<string, unknown>[]}
             loading={query.isPending}
             columns={buildColumns(cfg.columns, {

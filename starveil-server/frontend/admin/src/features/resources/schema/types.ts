@@ -111,6 +111,35 @@ export type ReviewConfig = {
   noun: string;
 };
 
+/**
+ * 片库批量操作：对勾选的多部影片一次性改状态/移动分类。
+ *
+ * path 收 `{ids, status?, category_id?}` 并回 `{applied:N}`；状态文案与取值
+ * 只写在这里一处，批量条按钮从这份配置直接生成。
+ */
+export type BatchOpsConfig = {
+  /** 批量更新接口（相对 /admin/api/） */
+  path: string;
+  /** 可批量写入的状态（取值与后端 vod.status 一致） */
+  statuses: { status: string; label: string }[];
+  /** 是否提供「移动分类」弹窗 */
+  allowCategoryMove?: boolean;
+  /** 确认文案里的量词：3 部影片 */
+  noun?: string;
+};
+
+/** 资源级一键维护动作（片库「清理死线路」）：POST 后按返回体拼提示并刷新列表。 */
+export type CleanupConfig = {
+  path: string;
+  label: string;
+  /** 二次确认标题 */
+  confirm: string;
+  /** 成功后把返回体拼成一句可读提示 */
+  success?: (data: Record<string, number>) => string;
+  /** 破坏性动作：按钮与确认框走警示色 */
+  danger?: boolean;
+};
+
 export type RowAction = {
   label: string;
   path: string;
@@ -197,4 +226,10 @@ export type ResourceConfig = {
    * noun 是确认文案里的量词（默认「记录」）。
    */
   batchDelete?: { path: string; noun?: string };
+  /**
+   * 批量改状态/移动分类：配置后表格出现选择列，批量操作条多出对应按钮。
+   */
+  batchOps?: BatchOpsConfig;
+  /** 资源级一键维护动作（配在工具条导出按钮左侧） */
+  cleanup?: CleanupConfig;
 };

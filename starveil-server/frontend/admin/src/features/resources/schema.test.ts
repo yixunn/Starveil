@@ -168,11 +168,30 @@ describe('审核状态筛选', () => {
     }
   });
 
-  it('只有审核三件套带筛选，别的资源不会被塞进 status 参数', () => {
+  it('只有审核三件套与片库带筛选，别的资源不会被塞进筛选参数', () => {
     for (const [key, cfg] of Object.entries(RESOURCES)) {
-      if (['comments', 'gbook', 'danmaku'].includes(key)) continue;
+      if (['comments', 'gbook', 'danmaku', 'content'].includes(key)) continue;
       expect(cfg.filter).toBeUndefined();
     }
+  });
+
+  it('片库质量筛选档位与后端 quality 参数逐字对齐', () => {
+    const filter = RESOURCES.content?.filter;
+    expect(filter?.key).toBe('quality');
+    expect(filter?.options.map((o) => o.value)).toEqual(['', 'no_blurb', 'dead_line', 'duplicate']);
+    expect(filter?.defaultValue).toBe('');
+  });
+});
+
+describe('片库运营工具配置', () => {
+  it('批量改状态/移动分类、导出、死线路清理都指向已挂载的后台路由', () => {
+    const content = RESOURCES.content;
+    expect(content?.exportPath).toBe('vods/export');
+    expect(content?.batchOps?.path).toBe('vods/batch-update');
+    expect(content?.batchOps?.statuses.map((s) => s.status)).toEqual(['published', 'offline']);
+    expect(content?.batchOps?.allowCategoryMove).toBe(true);
+    expect(content?.cleanup?.path).toBe('vods/cleanup-lines');
+    expect(content?.cleanup?.success?.({ lines: 2, episodes: 10, vods_offline: 1 })).toContain('2 条死线路');
   });
 });
 

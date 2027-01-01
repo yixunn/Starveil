@@ -5,6 +5,9 @@
  * .pane-body:has(.tbl-split) 是 flex + overflow:hidden，
  * 操作条作为它的兄弟才能让表格继续自己滚。
  */
+import type { BatchOpsConfig } from './schema';
+import { VodBatchBar } from './VodBatchBar';
+
 export function ReviewBar({
   count,
   approve,
@@ -13,6 +16,9 @@ export function ReviewBar({
   onApprove,
   onReject,
   onDelete,
+  ids,
+  ops,
+  onOpsDone,
 }: {
   /** 已选条数，同时用在确认文案与读屏提示里 */
   count: number;
@@ -25,6 +31,11 @@ export function ReviewBar({
   onReject?: () => void;
   /** 配了批量删除的资源才传；不传就不画删除按钮 */
   onDelete?: () => void;
+  /** 勾选行的数字主键（批量改状态/移动分类用） */
+  ids?: number[];
+  /** 配了 batchOps 的资源才传：批量上架 / 下架 / 移动分类 */
+  ops?: BatchOpsConfig;
+  onOpsDone?: () => void | Promise<void>;
 }) {
   return (
     <div
@@ -61,6 +72,7 @@ export function ReviewBar({
         </button>
       ) : null}
       {/* 删除不可恢复：文案与颜色都要和"拒绝"区分开，不能并排两颗一样的红按钮 */}
+      {ops && ids?.length ? <VodBatchBar ops={ops} ids={ids} onDone={onOpsDone ?? (() => {})} /> : null}
       {onDelete ? (
         <button
           type="button"

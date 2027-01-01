@@ -58,7 +58,7 @@ func insertVod(ctx context.Context, q sqlExecer, in VodUpsert) (int, error) {
   remarks, poster, backdrop, score, content, hits, is_finished, published_at, source_updated_at,
   area_list, year_list, class_list, lang_list, douban_id, duration_seconds,
   status, source_site_id, source_vod_id)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
 		in.Name, in.SubName, in.CategoryID, in.Class, in.Lang,
 		in.Year, in.Area, in.Actor, in.Director, in.Blurb,
 		in.Remarks, in.Poster, in.Backdrop, in.Score, in.Content, in.Hits, in.IsFinished,

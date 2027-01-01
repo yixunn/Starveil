@@ -33,12 +33,35 @@ type AdminVodFilter struct {
 	Keyword    string
 	CategoryID int
 	Status     string
+	// Quality 质量筛选：no_blurb（缺简介）/ dead_line（有死线路）/ duplicate（重复片名），空=不筛选。
+	Quality string
 	// Sort 允许空 / "updated"（按最近修改）或 "created"（按首次入库时间倒序）。
 	Sort  string
 	Page  int
 	Limit int
 	// SkipTotal 为真时不执行 COUNT(*)，供概览「最近入库」等不需要总数的场景使用。
 	SkipTotal bool
+}
+
+// adminVodQualityCond 把质量筛选档位翻译成 WHERE 片段；未知档位不筛选。
+//
+// 三个口径都只看已软删排除后的存活行：
+//   - no_blurb：blurb 与正文都为空（正文兜底也没有简介）；
+//   - dead_line：存在非 ready 剧集，或存在已退役线路（与 vod_line_health 的判定一致）；
+//   - duplicate：存在同名（name_norm 非空且相同）的另一部存活影片。
+func adminVodQualityCond(quality string) string {
+	switch quality {
+	case "no_blurb":
+		return "TRIM(COALESCE(v.blurb, '')) = '' AND TRIM(COALESCE(v.content, '')) = ''"
+	case "dead_line":
+		return "(EXISTS (SELECT 1 FROM vod_episode e WHERE e.vod_id = v.id AND e.status <> 'ready')" +
+			" OR EXISTS (SELECT 1 FROM vod_line l WHERE l.vod_id = v.id AND l.status = 'retired'))"
+	case "duplicate":
+		return "v.name_norm <> '' AND EXISTS (SELECT 1 FROM vod v2 WHERE v2.deleted_at IS NULL" +
+			" AND v2.id <> v.id AND v2.name_norm = v.name_norm)"
+	default:
+		return ""
+	}
 }
 
 // adminVodOrder 把前端传入的 sort 收口到固定白名单，绝不拼进原始用户输入。
@@ -68,6 +91,9 @@ func (r *AdminOpsRepo) AdminListVods(ctx context.Context, f AdminVodFilter) ([]A
 	if f.Status != "" {
 		where = append(where, "v.status = ?")
 		args = append(args, f.Status)
+	}
+	if q := adminVodQualityCond(f.Quality); q != "" {
+		where = append(where, q)
 	}
 	cond := strings.Join(where, " AND ")
 

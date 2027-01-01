@@ -58,6 +58,12 @@ type AdminManageRepo interface {
 	AdminUpdateVod(ctx context.Context, id, categoryID int, status, poster, backdrop string) error
 	// AdminDeleteVods 硬删除影片：清掉所有 vod_id 引用后删 vod 行，返回实际删除的条数。
 	AdminDeleteVods(ctx context.Context, ids []int) (int, error)
+	// AdminBatchUpdateVods 批量改状态/分类，返回命中的行数。
+	AdminBatchUpdateVods(ctx context.Context, ids []int, status string, categoryID int) (int, error)
+	// AdminCategoryExists 批量移动分类前确认目标分类存在。
+	AdminCategoryExists(ctx context.Context, id int) (bool, error)
+	// AdminCleanupDeadLines 一键清理死线路（删集、删线、稠密重排、空片软删）。
+	AdminCleanupDeadLines(ctx context.Context) (mysql.DeadLineCleanupResult, error)
 }
 
 const (
@@ -331,6 +337,74 @@ func (s *AdminManageService) DeleteVods(ctx context.Context, ids []int) (int, er
 		s.invalidateVodViews()
 	}
 	return n, nil
+}
+
+// BatchUpdateVods 批量改状态/分类：status 与 categoryID 至少给一个。
+//
+// 批量入口沿用 DeleteVods 的收口：去掉坏 id、限制单次条数，避免绕过界面打接口
+// 把一次 UPDATE 放大成整表写。改分类前先确认目标分类存在，否则会把片子挂到
+// 一个下拉里都选不到的 category_id 上。
+func (s *AdminManageService) BatchUpdateVods(
+	ctx context.Context, ids []int, status string, categoryID int,
+) (int, error) {
+	clean := dedupePositive(ids)
+	if len(clean) == 0 {
+		return 0, invalidInput("service: 没有要修改的影片 id")
+	}
+	if len(clean) > maxVodDeleteBatch {
+		return 0, invalidInput("service: 一次最多修改 %d 部影片", maxVodDeleteBatch)
+	}
+	if status == "" && categoryID <= 0 {
+		return 0, invalidInput("service: 请至少指定状态或分类")
+	}
+	if status != "" {
+		if err := validateStatus(status); err != nil {
+			return 0, err
+		}
+	}
+	if categoryID > 0 {
+		ok, err := s.repo.AdminCategoryExists(ctx, categoryID)
+		if err != nil {
+			return 0, fmt.Errorf("service: 校验分类失败: %w", err)
+		}
+		if !ok {
+			return 0, invalidInput("分类不存在")
+		}
+	}
+	n, err := s.repo.AdminBatchUpdateVods(ctx, clean, status, categoryID)
+	if err != nil {
+		return 0, fmt.Errorf("service: 批量更新影片失败: %w", err)
+	}
+	if n > 0 {
+		s.invalidateVodViews()
+	}
+	return n, nil
+}
+
+// VodsForExport 导出用片库查询：走导出上限，超出时 truncated=true。
+func (s *AdminManageService) VodsForExport(
+	ctx context.Context, f mysql.AdminVodFilter,
+) ([]mysql.AdminVodRow, bool, error) {
+	f.Page = 1
+	f.Limit = ExportRowLimit
+	f.SkipTotal = false
+	list, total, err := s.repo.AdminListVods(ctx, f)
+	if err != nil {
+		return nil, false, fmt.Errorf("service: 导出片库失败: %w", err)
+	}
+	return list, total > ExportRowLimit, nil
+}
+
+// CleanupDeadLines 一键清理死线路，成功后让前台与后台缓存立刻失效。
+func (s *AdminManageService) CleanupDeadLines(ctx context.Context) (mysql.DeadLineCleanupResult, error) {
+	res, err := s.repo.AdminCleanupDeadLines(ctx)
+	if err != nil {
+		return res, fmt.Errorf("service: 清理死线路失败: %w", err)
+	}
+	if res.Lines > 0 || res.VodsOffline > 0 || res.VodsRenumbered > 0 {
+		s.invalidateVodViews()
+	}
+	return res, nil
 }
 
 // invalidateVodViews 让前台与后台片库/分类统计缓存立即失效。

@@ -35,6 +35,31 @@ func nameSearch(alias, keyword string, fulltext bool) (string, any) {
 	return alias + ".name LIKE ?", "%" + escapeLike(kw) + "%"
 }
 
+// keywordSearchCondition 把关键词扩展到片名、演员、导演与类型（class）。
+//
+// 前端搜索框承诺「片名、演员或关键词」，只查 vod.name 会让搜「成龙」「爱情」
+// 这类演员/题材词永远 0 结果（片库里有，名字里没有）。四列任一命中即可：
+//   - name / actor / director 已有 ngram 全文索引，>=2 字走 MATCH，单字回退 LIKE；
+//   - class（题材/标签，如「悬疑,历史」）没有索引，直接 LIKE。
+//
+// 四列是 OR 关系，值全部走占位符；返回的参数顺序与 SQL 片段一致。
+func keywordSearchCondition(ctx context.Context, db *DB, keyword string) (string, []any) {
+	kw := strings.TrimSpace(keyword)
+	like := "%" + escapeLike(kw) + "%"
+	ft := wantFulltext(kw)
+	conds := make([]string, 0, 4)
+	args := make([]any, 0, 4)
+
+	expr, arg := nameSearch("v", kw, ft && fulltextReady(ctx, db))
+	conds, args = append(conds, expr), append(args, arg)
+	expr, arg = creditFieldExpr("v.actor", kw, ft && indexReady(ctx, db, &vodActorFulltext, "ft_vod_actor"))
+	conds, args = append(conds, expr), append(args, arg)
+	expr, arg = creditFieldExpr("v.director", kw, ft && indexReady(ctx, db, &vodDirectorFulltext, "ft_vod_director"))
+	conds, args = append(conds, expr), append(args, arg)
+	conds, args = append(conds, "v.class LIKE ?"), append(args, like)
+	return "(" + strings.Join(conds, " OR ") + ")", args
+}
+
 // wantFulltext 判断这个关键词是否够长到能走 ngram。
 func wantFulltext(keyword string) bool {
 	return utf8.RuneCountInString(strings.TrimSpace(keyword)) >= 2

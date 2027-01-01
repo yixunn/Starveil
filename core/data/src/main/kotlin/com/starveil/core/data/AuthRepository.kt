@@ -49,7 +49,7 @@ interface AuthRepository {
     suspend fun sendRegisterCode(phone: String): AppResult<Unit>
 
     /**
-     * 找回密码：GET + query，`user_pwd` 与 `user_pwd2`
+     * 找回密码：POST 表单，`user_pwd` 与 `user_pwd2`
      * 必须相同，`type` 固定 `2`。
      */
     suspend fun resetPassword(

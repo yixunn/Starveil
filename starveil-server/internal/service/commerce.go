@@ -36,6 +36,9 @@ var (
 	// 不能复用 ErrWeakInput——那会让用户看到"参数错误"，以为是自己点错了，
 	// 而实际是运营侧少配了一个开关，用户怎么重试都不会好。
 	ErrEpisodeSaleOff = errors.New("service: 单集购买未开放")
+	// ErrCardConfig 卡密核销依赖的后台配置缺失（vip_group_id 未填、积分兑换比例未配）。
+	// 这是运营配置问题，回可读的业务提示而不是 500「服务异常」。
+	ErrCardConfig = errors.New("service: 卡密核销配置未完成，请联系管理员")
 )
 
 // maxOrderCents 是单笔订单金额上限（10 万元，单位分）。
@@ -297,6 +300,9 @@ func (s *AccountService) RedeemCard(
 		if isCardRejected(err) {
 			s.recordCardFailure(ctx, accountID, err)
 			return "", 0, time.Time{}, ErrCardInvalid
+		}
+		if errors.Is(err, mysql.ErrMembershipConfig) || errors.Is(err, mysql.ErrRateMissing) {
+			return "", 0, time.Time{}, ErrCardConfig
 		}
 		return "", 0, time.Time{}, fmt.Errorf("service: 核销卡密失败: %w", err)
 	}

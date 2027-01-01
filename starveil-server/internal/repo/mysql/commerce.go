@@ -251,6 +251,12 @@ var (
 // 而且账面上看不出来——涉及金额的一律报错，让上层中止。
 var ErrRateMissing = errors.New("mysql: 兑换比例未配置")
 
+// ErrMembershipConfig 表示会员发放依赖的后台配置缺失或非法（如 vip_group_id 未填）。
+//
+// 单独成哨兵：这类失败是运营配置问题，不是系统故障，handler 应回可读的业务提示
+// 而不是 500「服务异常」。
+var ErrMembershipConfig = errors.New("mysql: 会员配置缺失")
+
 // cardPoints 把金额卡的面值按「1 元 = 多少积分」折成本次要发的积分。
 //
 // 比例只认 setting.gold_per_yuan（与提现侧同源）：读不到或配错就报错，
@@ -350,14 +356,14 @@ func vipGroupID(ctx context.Context, tx *sql.Tx) (int, error) {
 	err := tx.QueryRowContext(ctx,
 		"SELECT value FROM setting WHERE key_name = 'vip_group_id'").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, errors.New("mysql: 缺少配置 vip_group_id，无法确定会员组（先在后台设置里补上）")
+		return 0, fmt.Errorf("mysql: 缺少配置 vip_group_id，无法确定会员组（先在后台设置里补上）: %w", ErrMembershipConfig)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 读取配置 vip_group_id 失败: %w", err)
 	}
 	groupID, convErr := strconv.Atoi(strings.TrimSpace(raw))
 	if convErr != nil || groupID <= 0 {
-		return 0, fmt.Errorf("mysql: 配置 vip_group_id 非法（%q），无法确定会员组", raw)
+		return 0, fmt.Errorf("mysql: 配置 vip_group_id 非法（%q），无法确定会员组: %w", raw, ErrMembershipConfig)
 	}
 	return groupID, nil
 }

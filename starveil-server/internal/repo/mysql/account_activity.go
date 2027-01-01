@@ -311,18 +311,56 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
-// AddViewSeconds 累加当日观看秒数，返回累计值（按自然日封顶由调用方决定）。
-func (r *AccountRepo) AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds int) (int, error) {
-	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO view_seconds_daily (account_id, day, seconds)
- VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE seconds = seconds + VALUES(seconds)`,
-		accountID, day.Format("2006-01-02"), seconds); err != nil {
-		return 0, fmt.Errorf("mysql: 累加观看时长失败: %w", err)
+// maxViewSecondsAwardDay 是单日参与步长奖励的秒数上限（24 小时）。
+const maxViewSecondsAwardDay = 24 * 3600
+
+// AddViewSeconds 累加当日观看秒数，并在 step > 0 时按跨过的 step 发放观看奖励。
+//
+// 秒数累加与奖励发放在同一个事务里，用 LAST_INSERT_ID(expr) 原子地拿到累加后的
+// 总数：旧实现先 UPDATE 再 SELECT，两个并发上报可能读到同一个 total，各自按
+// total/step-(total-seconds)/step 算出一分，导致同一档奖励发两次（或都算成 0 丢奖励）。
+// 每跨一档记一条 points_ledger（reason=watch_step、ref=<日期>:<档位序号>），
+// 档位序号让重复写也只会撞唯一键，不会重复发分。
+func (r *AccountRepo) AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds, step int) (int, int, error) {
+	dayStr := day.Format("2006-01-02")
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, fmt.Errorf("mysql: 开启事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `INSERT INTO view_seconds_daily (account_id, day, seconds)
+ VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE seconds = LAST_INSERT_ID(seconds + VALUES(seconds))`,
+		accountID, dayStr, seconds)
+	if err != nil {
+		return 0, 0, fmt.Errorf("mysql: 累加观看时长失败: %w", err)
 	}
 	var total int
-	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT seconds FROM view_seconds_daily WHERE account_id = ? AND day = ?",
-		accountID, day.Format("2006-01-02")).Scan(&total); err != nil {
-		return 0, fmt.Errorf("mysql: 读取当日观看时长失败: %w", err)
+	if n, _ := res.RowsAffected(); n == 1 {
+		total = seconds
+	} else if err := tx.QueryRowContext(ctx, "SELECT LAST_INSERT_ID()").Scan(&total); err != nil {
+		return 0, 0, fmt.Errorf("mysql: 读取当日观看时长失败: %w", err)
 	}
-	return total, nil
+
+	awarded := 0
+	if step > 0 {
+		prev := total - seconds
+		last := total / step
+		if total > maxViewSecondsAwardDay {
+			last = maxViewSecondsAwardDay / step
+		}
+		for i := prev/step + 1; i <= last; i++ {
+			if _, err := addPointsTx(ctx, tx, pointsDelta{
+				accountID: accountID, delta: 1, reason: "watch_step",
+				ref: fmt.Sprintf("%s:%d", dayStr, i),
+			}); err != nil {
+				return 0, 0, err
+			}
+			awarded++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, fmt.Errorf("mysql: 提交观看时长失败: %w", err)
+	}
+	return total, awarded, nil
 }

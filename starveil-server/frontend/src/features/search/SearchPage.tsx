@@ -94,7 +94,7 @@ export function SearchPage() {
             type="search"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="搜索片名、演员或关键词"
+            placeholder="搜索片名、演员、导演或类型"
             aria-label="全站搜索关键词"
             className="min-w-0 flex-1 bg-transparent py-1.5 text-body text-primary outline-none placeholder:text-tertiary"
           />

@@ -12,9 +12,9 @@ import { Info } from '@phosphor-icons/react';
 import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { apiUrl } from '@/lib/api';
 import type { ResourceConfig } from './schema';
-import { searchEnabled } from './resource-utils';
+import { exportUrl, searchEnabled } from './resource-utils';
+import { VodCleanupButton } from './VodCleanupButton';
 
 export function ResourceToolbar({
   cfg,
@@ -89,8 +89,9 @@ export function ResourceToolbar({
           onChange={(e) => onSearch(e.target.value)}
         />
       ) : null}
+      {cfg.cleanup ? <VodCleanupButton cleanup={cfg.cleanup} /> : null}
       {cfg.exportPath ? (
-        <a className="btn btn-ghost" href={apiUrl(cfg.exportPath)} download>
+        <a className="btn btn-ghost" href={exportUrl(cfg, search.trim(), filterValue)} download>
           导出 CSV
         </a>
       ) : null}

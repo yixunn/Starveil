@@ -10,6 +10,7 @@ import { typeRoute } from '@/routes/web/type';
 import { aboutRoute } from '@/routes/web/about';
 import { loginRoute } from '@/routes/web/login';
 import { meRoute } from '@/routes/web/me';
+import { profileRoute } from '@/routes/web/profile';
 import { favoritesRoute } from '@/routes/web/favorites';
 import { historyRoute } from '@/routes/web/history';
 import { vipRoute } from '@/routes/web/vip';
@@ -43,6 +44,7 @@ const routeTree = rootRoute.addChildren([
   registerRoute,
   findpassRoute,
   meRoute,
+  profileRoute,
   favoritesRoute,
   historyRoute,
   pointsRoute,

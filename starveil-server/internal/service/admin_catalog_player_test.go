@@ -174,3 +174,21 @@ func TestDeleteGroupKeepsHasPlansMessage(t *testing.T) {
 		t.Fatal("业务规则错误不该包 service: 前缀，后台会把它折成通用提示")
 	}
 }
+
+// TestSavePlayerRejectsUnknownStatus：vodplayer.status 的 ENUM 只有 published/offline，
+// 放行其它值（例如 draft）会撞 MySQL 1265，把参数错误变成 500。
+func TestSavePlayerRejectsUnknownStatus(t *testing.T) {
+	for _, status := range []string{"draft", "0"} {
+		repo := &fakePlayerAdminRepo{}
+		svc := NewAdminCatalogService(repo)
+		row := parsePlayerRow("")
+		row.NeedParse = 0
+		row.Status = status
+		if _, err := svc.SavePlayer(context.Background(), row); err == nil {
+			t.Fatalf("status=%q 应当被拒绝", status)
+		}
+		if len(repo.saved) != 0 {
+			t.Fatalf("status=%q 被拒绝后不该落库", status)
+		}
+	}
+}

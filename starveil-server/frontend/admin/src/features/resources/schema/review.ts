@@ -7,7 +7,7 @@
  * 后端契约（服务端同步改，两端以此为准）：
  * - 评论 / 留言 status：pending 待审、published 通过、rejected 拒绝
  * - 弹幕 status：0 待审（屏蔽）、1 正常
- * - 新写入默认：评论待审、留言直接通过、弹幕待审
+ * - 新写入默认：评论待审、留言直接通过（命中敏感词转待审）、弹幕待审
  * - 审核页默认只列待审，历史行靠表格上方的状态筛选切到「全部」才看得到
  * - 审核接口 POST {comments,gbook,danmaku}/status：
  *   body {ids:[1,2],"status":...} 批量，{id:1,"status":...} 单条，返回 {applied:N}

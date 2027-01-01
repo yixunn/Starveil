@@ -61,21 +61,23 @@ class AccountContractTest {
     }
 
     @Test
-    fun `register code hits register sms path with phone account`() = runTest {
+    fun `register code posts phone as form body`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_auth_success.json")))
 
         api.sendRegisterCode(phone = "15682522328")
 
         val request = server.takeRequest()
-        assertEquals("GET", request.method)
+        assertEquals("POST", request.method)
         assertEquals("/api/v1.auth/registerSms", pathOf(request))
         val url = requireNotNull(request.requestUrl)
-        assertEquals("15682522328", url.queryParameter("to"))
-        assertEquals("phone", url.queryParameter("ac"))
+        assertEquals(null, url.queryParameter("to"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("to=15682522328"))
+        assertTrue(body.contains("ac=phone"))
     }
 
     @Test
-    fun `reset password sends every findpass query field`() = runTest {
+    fun `reset password posts every findpass form field`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_auth_success.json")))
 
         api.resetPassword(
@@ -86,26 +88,33 @@ class AccountContractTest {
         )
 
         val request = server.takeRequest()
-        assertEquals("GET", request.method)
+        assertEquals("POST", request.method)
         assertEquals("/api/v1.auth/findpass", pathOf(request))
         val url = requireNotNull(request.requestUrl)
-        assertEquals("15682522328", url.queryParameter("to"))
-        assertEquals("12345678", url.queryParameter("user_pwd"))
-        assertEquals("12345678", url.queryParameter("user_pwd2"))
-        assertEquals("755554", url.queryParameter("code"))
-        assertEquals("phone", url.queryParameter("ac"))
-        assertEquals("2", url.queryParameter("type"))
+        assertEquals(null, url.queryParameter("user_pwd"))
+        assertEquals(null, url.queryParameter("user_pwd2"))
+        assertEquals(null, url.queryParameter("code"))
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("to=15682522328"))
+        assertTrue(body.contains("user_pwd=12345678"))
+        assertTrue(body.contains("user_pwd2=12345678"))
+        assertTrue(body.contains("code=755554"))
+        assertTrue(body.contains("ac=phone"))
+        assertTrue(body.contains("type=2"))
     }
 
     @Test
-    fun `reset code uses the findpasssms path`() = runTest {
+    fun `reset code posts to the findpasssms path`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_auth_success.json")))
 
         api.sendResetCode(phone = "15682522328")
 
         val request = server.takeRequest()
+        assertEquals("POST", request.method)
         assertEquals("/api/v1.auth/findpasssms", pathOf(request))
-        assertEquals("15682522328", requireNotNull(request.requestUrl).queryParameter("to"))
+        val url = requireNotNull(request.requestUrl)
+        assertEquals(null, url.queryParameter("to"))
+        assertTrue(request.body.readUtf8().contains("to=15682522328"))
     }
 
     @Test

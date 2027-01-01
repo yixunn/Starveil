@@ -20,6 +20,8 @@ import type { Field, ResourceConfig } from './schema/types';
 
 export type {
   BadgeTone,
+  BatchOpsConfig,
+  CleanupConfig,
   ColumnSpec,
   Field,
   FieldType,
@@ -119,6 +121,37 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     ],
     // 片库的删除是硬删除（清引用 + 删 vod 行），批量入口必须和单条同一套确认文案
     batchDelete: { path: 'vods/delete', noun: '部影片' },
+    // 质量筛选：与后端 vods/list?quality= 的三个档位逐字对齐
+    filter: {
+      key: 'quality',
+      label: '质量',
+      options: [
+        { value: '', label: '全部' },
+        { value: 'no_blurb', label: '缺简介' },
+        { value: 'dead_line', label: '有死线路' },
+        { value: 'duplicate', label: '重复片名' },
+      ],
+      defaultValue: '',
+    },
+    exportPath: 'vods/export',
+    batchOps: {
+      path: 'vods/batch-update',
+      noun: '部影片',
+      statuses: [
+        { status: 'published', label: '上架' },
+        { status: 'offline', label: '下架' },
+      ],
+      allowCategoryMove: true,
+    },
+    cleanup: {
+      path: 'vods/cleanup-lines',
+      label: '清理死线路',
+      danger: true,
+      confirm:
+        '清理全部死线路？会删掉已退役或没有任何可播剧集的线路及其剧集，剩余线路重排，清理后一条线路都不剩的影片会被下架。',
+      success: (d) =>
+        `已清理 ${d.lines ?? 0} 条死线路 / ${d.episodes ?? 0} 集，下架空片 ${d.vods_offline ?? 0} 部`,
+    },
   },
   topics: {
     title: '专题',

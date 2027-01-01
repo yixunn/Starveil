@@ -102,25 +102,12 @@ func (s *AccountService) ViewSeconds(ctx context.Context, id int64, seconds int)
 		return 0, 0, fmt.Errorf("service: 读取观看奖励步长失败: %w", err)
 	}
 
-	total, err := s.repo.AddViewSeconds(ctx, id, s.now(), seconds)
+	total, awarded, err := s.repo.AddViewSeconds(ctx, id, s.now(), seconds, step)
 	if err != nil {
 		return 0, 0, fmt.Errorf("service: 累加观看时长失败: %w", err)
 	}
-	if total > maxViewSecondsPerDay || step <= 0 {
-		return minInt(total, maxViewSecondsPerDay), 0, nil
-	}
-
-	// 每跨过一个 step 发 1 分：用累计值判断，避免客户端重复上报同一段
-	awarded := total/step - (total-seconds)/step
-	if awarded <= 0 {
-		return total, 0, nil
-	}
-	balance, err := s.repo.AddPoints(ctx, id, float64(awarded), "watch", "")
-	if err != nil {
-		return total, 0, fmt.Errorf("service: 发放观看奖励失败: %w", err)
-	}
-	_ = balance
-	return total, float64(awarded), nil
+	// 秒数累加与跨档发分在仓库同一事务里完成（并发安全），这里只负责封顶与返回。
+	return minInt(total, maxViewSecondsPerDay), float64(awarded), nil
 }
 
 // ErrNoAccount 表示账号不存在（供 handler 映射 401）。

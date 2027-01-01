@@ -57,7 +57,7 @@ type AccountRepo interface {
 	SignedToday(ctx context.Context, accountID int64, day time.Time) (bool, error)
 	AddPoints(ctx context.Context, accountID int64, delta float64, reason, ref string) (float64, error)
 	SettingInt(ctx context.Context, key string, def int) (int, error)
-	AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds int) (int, error)
+	AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds, step int) (int, int, error)
 
 	TodayViewSeconds(ctx context.Context, accountID int64, day time.Time) (int, error)
 	AwardedToday(ctx context.Context, accountID int64, reason, day string) (bool, error)
@@ -394,7 +394,8 @@ func (s *AccountService) Detail(ctx context.Context, id int64) (account.Account,
 
 // UpdateNickname 更新昵称（只允许这一项，防止客户端批量改字段）。
 func (s *AccountService) UpdateNickname(ctx context.Context, id int64, nickname string) error {
-	name := strings.TrimSpace(nickname)
+	// 客户端把昵称按字节截断时会切出半个多字节字符；非法 UTF-8 直接落库会被 MySQL 拒收（500）。
+	name := strings.TrimSpace(strings.ToValidUTF8(nickname, ""))
 	if name == "" || len([]rune(name)) > 32 {
 		return ErrWeakInput
 	}

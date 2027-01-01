@@ -92,10 +92,10 @@ func vodFilterSQL(ctx context.Context, db *DB, f vod.Filter) (string, []any, str
 		}
 	}
 	if f.Keyword != "" {
-		// 中文 >=2 字走 ngram 全文索引，单字回退 LIKE（详见 vod_search.go）
-		cond, arg := nameSearch("v", f.Keyword, wantFulltext(f.Keyword) && fulltextReady(ctx, db))
+		// 片名/演员/导演/类型一起匹配；>=2 字走 ngram 全文索引，单字回退 LIKE（详见 vod_search.go）
+		cond, kwArgs := keywordSearchCondition(ctx, db, f.Keyword)
 		whereBuf.WriteString(" AND " + cond)
-		whereArgs = append(whereArgs, arg)
+		whereArgs = append(whereArgs, kwArgs...)
 	}
 
 	var joinBuf strings.Builder

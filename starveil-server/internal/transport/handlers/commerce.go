@@ -149,6 +149,10 @@ func cardErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
 	// 其余仍按原来的分流：卡密无效/参数问题是 400，仓库层错误才 500。
 	// 不能用 accountErrOrFail 收尾——它只认 ErrWeakInput，会把 ErrCardInvalid
 	// 一起打成 500，用户看到"服务异常"而不是"卡密无效"。
+	if errors.Is(err, service.ErrCardConfig) {
+		transport.FailMsg(w, apierr.ParamInvalid, "卡密核销配置未完成，请联系管理员")
+		return
+	}
 	code := accountErrCode(err)
 	if code == apierr.Internal {
 		failInternal(w, r, "卡密核销失败", err)

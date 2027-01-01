@@ -43,3 +43,18 @@ func TestConvertCarriesDurationFromSource(t *testing.T) {
 		t.Fatalf("源站未给片长应保持 0，实际 %d", missing.DurationSeconds)
 	}
 }
+
+func TestParseJSONCarriesDuration(t *testing.T) {
+	raw := []byte(`{"code":1,"list":[{"vod_id":1,"vod_name":"测试","vod_duration":"93分钟"}]}`)
+	items, _, _, err := parseJSON(raw)
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+	if len(items) != 1 || items[0].VodDuration != "93分钟" {
+		t.Fatalf("vod_duration 未解析: %+v", items)
+	}
+	got, err := Convert(items[0])
+	if err != nil || got.DurationSeconds != 93*60 {
+		t.Fatalf("转换片长错误: %+v err=%v", got, err)
+	}
+}

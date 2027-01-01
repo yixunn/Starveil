@@ -41,6 +41,7 @@ func (h *AdminManage) ListVods(w http.ResponseWriter, r *http.Request) {
 		Keyword:    q.Get("wd"),
 		CategoryID: atoi(q.Get("category_id")),
 		Status:     q.Get("status"),
+		Quality:    q.Get("quality"),
 		Sort:       q.Get("sort"),
 		Page:       atoi(q.Get("page")),
 		Limit:      atoi(q.Get("limit")),
@@ -225,6 +226,67 @@ func (h *AdminManage) DeleteVods(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, map[string]int{"applied": applied})
+}
+
+// BatchUpdateVods 批量改影片状态/分类：POST {ids, status?, category_id?}
+//
+// 回 {applied:N}，与 vods/delete 同形；前端据此提示改了几部。
+func (h *AdminManage) BatchUpdateVods(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs        []int  `json:"ids"`
+		ID         int    `json:"id"`
+		Status     string `json:"status"`
+		CategoryID int    `json:"category_id"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	ids := in.IDs
+	if in.ID > 0 {
+		ids = append(ids, in.ID)
+	}
+	applied, err := h.svc.BatchUpdateVods(r.Context(), ids, in.Status, in.CategoryID)
+	if err != nil {
+		failValidateOrInternal(w, r, "批量更新影片失败", err)
+		return
+	}
+	transport.OK(w, map[string]int{"applied": applied})
+}
+
+// ExportVods 导出片库 CSV（沿用列表的筛选口径：wd / category_id / status / quality / sort）。
+func (h *AdminManage) ExportVods(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	list, truncated, err := h.svc.VodsForExport(r.Context(), mysql.AdminVodFilter{
+		Keyword:    q.Get("wd"),
+		CategoryID: atoi(q.Get("category_id")),
+		Status:     q.Get("status"),
+		Quality:    q.Get("quality"),
+		Sort:       q.Get("sort"),
+	})
+	if err != nil {
+		failInternal(w, r, "导出片库失败", err)
+		return
+	}
+	rows := make([][]string, 0, len(list))
+	for _, v := range list {
+		rows = append(rows, []string{
+			fmt.Sprintf("%d", v.ID), v.Name, v.Category, v.Status,
+			v.Year, v.Area, fmt.Sprintf("%d", v.Episodes), fmt.Sprintf("%d", v.Sources),
+			fmt.Sprintf("%d", v.Hits), v.CreatedAt, v.UpdatedAt,
+		})
+	}
+	header := []string{"ID", "片名", "分类", "状态", "年份", "地区", "集数", "来源数", "播放量", "入库时间", "更新时间"}
+	writeCSV(w, "vods", header, withExportNotice(rows, truncated))
+}
+
+// CleanupDeadLines 一键清理死线路：POST {}，回清理统计。
+func (h *AdminManage) CleanupDeadLines(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.CleanupDeadLines(r.Context())
+	if err != nil {
+		failValidateOrInternal(w, r, "清理死线路失败", err)
+		return
+	}
+	transport.OK(w, res)
 }
 
 // ExportOrders 导出订单 CSV。

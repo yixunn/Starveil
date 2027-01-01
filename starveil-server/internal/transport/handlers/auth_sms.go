@@ -16,8 +16,12 @@ import (
 // RegisterAuthExtra 挂载设备登录、短信与登出接口。
 func (h *Account) RegisterAuthExtra(d *transport.Dispatcher) {
 	d.Handle(http.MethodPost, "v1.auth", "deviceLogin", h.deviceLogin)
+	// 验证码与找回密码同时接受 POST 表单与 GET query：新客户端用 POST 避免手机号/口令进日志，
+	// GET 保留给已安装的旧版本。
 	d.Handle(http.MethodGet, "v1.auth", "registerSms", h.registerSms)
+	d.Handle(http.MethodPost, "v1.auth", "registerSms", h.registerSms)
 	d.Handle(http.MethodGet, "v1.auth", "findpasssms", h.findpassSms)
+	d.Handle(http.MethodPost, "v1.auth", "findpasssms", h.findpassSms)
 	d.Handle(http.MethodGet, "v1.auth", "findpass", h.findpass)
 	d.Handle(http.MethodPost, "v1.auth", "findpass", h.findpass)
 	// Web 端已经接入这个路径；App 的 ApiPaths 里还没有 logout（旧插件是 main/postLogout），
@@ -64,8 +68,9 @@ func (h *Account) sendSms(w http.ResponseWriter, r *http.Request, purpose string
 	transport.OKMsg(w, "已发送", nil)
 }
 
-// findpass 找回密码：客户端是 **GET + query**（to / user_pwd / user_pwd2 / code），
-// 旧调用是 POST 表单的 phone / new_password。两套键名都认。
+// findpass 找回密码：新客户端用 **POST 表单**（to / user_pwd / user_pwd2 / code），
+// GET + query 只留给旧版已安装客户端；旧调用是 POST 表单的 phone / new_password。
+// 两套键名都认。
 func (h *Account) findpass(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	pwd, msg := newPasswordOf(r)
